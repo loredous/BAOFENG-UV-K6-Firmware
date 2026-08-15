@@ -8,7 +8,7 @@ GIT_HASH := $(shell git rev-parse --short HEAD)
 
 ASFLAGS = -mcpu=cortex-m0 -mthumb -c
 
-CFLAGS = -mcpu=cortex-m0 -mthumb -c -Os -ffunction-sections -fdata-sections -Wall -save-temps=obj
+CFLAGS = -mcpu=cortex-m0 -mthumb -c -Os -std=gnu11 -ffunction-sections -fdata-sections -Wall -save-temps=obj
 CFLAGS += -DGIT_HASH=\"$(GIT_HASH)\"
 
 LDFLAGS = -mcpu=cortex-m0 -Os -Wl,--gc-sections,--relax -mthumb --specs=nosys.specs --specs=nano.specs -Wl,-Map,linkmap.map -Wl,-T,kd32f328xb.ld

@@ -138,5 +138,9 @@ extern const U8 iconMenuSel[];
 extern const U8 *iconNumTable_12X13[];
 extern const U8 *iconNumTable_6X7[];
 
+#define LOGO_HRV_SIZEX            128
+#define LOGO_HRV_SIZEY            64
+extern const U8 logoHrv[];
+
 #endif
 

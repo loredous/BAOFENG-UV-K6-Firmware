@@ -9,8 +9,7 @@ extern void UI_DisplayPowerOn(void)
 
     if(g_radioInform.OpFlag1.Bit.b0 == 0)
     {
-        SpiFlash_ReadBytes(FLASH_PON_MSG_ADDR,picDisBuf,1024);
-        SC5260_DisplayArea(0,0,128,64,picDisBuf,LCD_DIS_NORMAL);   
+        SC5260_DisplayArea(0,0,LOGO_HRV_SIZEX,LOGO_HRV_SIZEY,logoHrv,LCD_DIS_NORMAL);
     }
     else if(g_radioInform.OpFlag1.Bit.b0 == 1)
     {
