@@ -34,16 +34,16 @@
 
 - [ ] **Step 1: Bump `subMaxItem` for `S_PONTYPE`**
 
-In `src/App/AppMenu.c`, change:
+In `src/App/AppMenu.c`, the `S_PONTYPE` case currently reads (this is the real, current text — the earlier menu-range bug fix already landed on this branch):
 
 ```c
         case S_PONTYPE:
             g_menuInfo.subMaxItem = 3;
-            g_radioInform.OpFlag1.Bit.b0;
+            g_menuInfo.selectedItem = g_radioInform.OpFlag1.Bit.b0;
             break;
 ```
 
-(the second line above is illustrative context, not literal — see the real current text) to:
+Change it to:
 
 ```c
         case S_PONTYPE:
@@ -52,7 +52,21 @@ In `src/App/AppMenu.c`, change:
             break;
 ```
 
-The only change is `3` → `4`; the `selectedItem` line is unchanged.
+The only change is `3` → `4`. **Do not use a text-editing tool that reads-and-rewrites the whole file for this** — `src/App/AppMenu.c` is GB18030-encoded, and any tool that opens the full file as text (implicitly decoding it, almost always as UTF-8) and writes it back will silently corrupt every Chinese comment in the file, even though this specific line is plain ASCII, because the round-trip touches the whole file's bytes, not just the changed line. This exact corruption already happened once earlier on this branch and was reverted — do not repeat it. Instead, make this change with a byte-level Python replacement, the same technique used for `DisplayMenu.c` in Step 3 below:
+
+```python
+path = "src/App/AppMenu.c"
+data = open(path, "rb").read()
+
+old = b"case S_PONTYPE:\n            g_menuInfo.subMaxItem = 3;\n"
+new = b"case S_PONTYPE:\n            g_menuInfo.subMaxItem = 4;\n"
+
+assert data.count(old) == 1, "expected exactly one match for the S_PONTYPE case"
+data = data.replace(old, new)
+open(path, "wb").write(data)
+```
+
+This exact byte pattern was verified against the real file during planning (`data.count(old) == 1`). Save this as a temporary `.py` file, run it from the repo root, then delete the temp file.
 
 - [ ] **Step 2: Add the English label**
 
@@ -131,6 +145,15 @@ const String *PwrOnCnStr[] =
 ```
 
 If this doesn't match, the byte replacement in Step 3 was wrong — do not proceed until it does. Revert with `git checkout -- src/Gui/DisplayMenu.c` and retry rather than hand-patching further.
+
+Also verify the `S_PONTYPE` change from Step 1 landed and neither file's encoding got corrupted along the way:
+
+```bash
+grep -A2 "case S_PONTYPE:" src/App/AppMenu.c
+file src/App/AppMenu.c src/Gui/DisplayMenu.c
+```
+
+Expected: the grep shows `subMaxItem = 4`, and `file` reports both as `C source, ISO-8859 text` (or similar — anything other than `Unicode text, UTF-8 text`/`Unicode text, UTF-8 text with CRLF line terminators` is fine; `Unicode text, UTF-8` specifically means the GB18030 content got corrupted and you must revert and redo the edit with the byte-level script, not a text editor).
 
 - [ ] **Step 5: Build to confirm no regressions**
 
