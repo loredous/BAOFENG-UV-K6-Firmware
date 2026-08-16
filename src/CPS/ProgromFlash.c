@@ -81,6 +81,13 @@ extern void CheckProgromMode(U8 rxData)
     {
         if(!progrom.enterMode)
         {
+            //CAT命令帧（以'$'开头）优先于CPS握手检测处理
+            if(CatUartRxByte(rxData) == TRUE)
+            {
+                rxPreData = 0;
+                progrom.dataNum = 0;
+                return;
+            }
         //采用比较严格的方式判断是否进入写频模式
             if((rxData == linkHead[1] && rxPreData == linkHead[0]) || (rxData == linkHead[2] && rxPreData == linkHead[1]))
             {

@@ -8,6 +8,7 @@ extern void App_10msTask(void)
     KEY_ScanTask();
     PTT_ScanTask();
     FmTaskFunc();
+    CatControlTask();
 }
 
 extern void App_50msTask(void)
