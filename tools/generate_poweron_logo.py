@@ -11,8 +11,11 @@ Layout (128x64, paged/1bpp -- see "Bitmap byte format" in CLAUDE.md):
     triangular point at the bottom, with "H R V" on a diagonal and two
     parallel rule lines (one above, one below) running edge to edge at the
     same slant.
-  - The callsign's font size auto-shrinks to fit longer callsigns in the
-    available height.
+  - The callsign is rendered using the same rotation/stacking geometry as
+    the firmware (tools/callsign_layout.py), truncated to
+    MAX_CALLSIGN_CHARS with no dynamic font-size shrinking; glyph pixel
+    shapes are a Liberation Sans stand-in since the real on-device font
+    lives in external SPI NOR flash, not in this repo.
 
 This does NOT touch anything else in BitMap.c -- it only replaces the
 `const U8 logoHrv[] = { ... };` array in place.
@@ -39,6 +42,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BITMAP_C = REPO_ROOT / "src" / "Common" / "BitMap.c"
 FONT_PATH = "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from callsign_layout import callsign_pixels, MAX_CALLSIGN_CHARS  # noqa: E402
+
 WIDTH, HEIGHT = 128, 64
 SCALE = 6  # supersample factor while drawing, downsampled to WIDTHxHEIGHT at the end
 
@@ -48,10 +54,6 @@ SHIELD_RECT_HEIGHT = 44        # top section height, px at 1x
 SHIELD_TOP_Y = 2               # px at 1x
 SHIELD_TIP_Y = 62              # px at 1x, bottom point of the taper
 HRV_FONT_SIZE = 16             # px at 1x
-
-CALL_MAX_FONT_SIZE = 15        # px at 1x
-CALL_MIN_FONT_SIZE = 6         # px at 1x
-CALL_MARGIN_Y = 3              # px at 1x, top/bottom breathing room for the callsign
 
 
 def load_font(size_px):
@@ -96,29 +98,44 @@ def draw_shield(img_draw, hrv_compose_target, cx):
     return hrv_compose_target
 
 
-def render_callsign(callsign, canvas_w, canvas_h, avail_h_1x):
-    """Render the callsign vertically (top-to-bottom), auto-shrinking to fit avail_h_1x (in 1x px)."""
-    size = CALL_MAX_FONT_SIZE
-    while size >= CALL_MIN_FONT_SIZE:
-        font = load_font(size * SCALE)
-        probe = Image.new("L", (10, 10), 0)
-        pdraw = ImageDraw.Draw(probe)
-        bbox = pdraw.textbbox((0, 0), callsign, font=font)
-        tw = bbox[2] - bbox[0]
-        # tw becomes the rendered *height* once rotated 90 degrees
-        if tw <= (avail_h_1x - 2 * CALL_MARGIN_Y) * SCALE:
-            break
-        size -= 1
-    else:
-        size = CALL_MIN_FONT_SIZE
-        font = load_font(size * SCALE)
-
-    tmp = Image.new("L", (canvas_h, canvas_w), 0)
-    tdraw = ImageDraw.Draw(tmp)
-    bbox = tdraw.textbbox((0, 0), callsign, font=font)
+def render_callsign_stand_in_glyph(char, font):
+    """Render one character with a stand-in TrueType font, thresholded and
+    resampled to the real 6x12 glyph cell the firmware actually uses. This
+    is NOT the real on-device font -- that font lives in external SPI NOR
+    flash on the radio (see src/Driver/FlashFont.c), not in this repo, so
+    pixel-exact preview isn't possible from source alone. Returns a 12-byte
+    paged glyph in the same format Font_Read_6x12_ASCII produces.
+    """
+    cell = Image.new("L", (6, 12), 0)
+    draw = ImageDraw.Draw(cell)
+    bbox = draw.textbbox((0, 0), char, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    tdraw.text((canvas_h / 2 - tw / 2 - bbox[0], canvas_w / 2 - th / 2 - bbox[1]), callsign, fill=255, font=font)
-    return tmp.rotate(-90, expand=True), size
+    draw.text((3 - tw / 2 - bbox[0], 6 - th / 2 - bbox[1]), char, fill=255, font=font)
+
+    glyph = [0] * 12
+    px = cell.load()
+    for row in range(12):
+        page = row >> 3
+        bit = row & 7
+        for col in range(6):
+            if px[col, row] > 128:
+                glyph[page * 6 + col] |= (1 << bit)
+    return glyph
+
+
+def render_callsign(callsign, canvas_w, canvas_h, avail_h_1x):
+    """Render the callsign using the exact firmware geometry (callsign_layout),
+    with stand-in glyph pixel content (see render_callsign_stand_in_glyph)."""
+    small_font = load_font(11)  # 11px, close to the real 6x12 cell's proportions
+    glyphs = [render_callsign_stand_in_glyph(ch, small_font) for ch in callsign.upper()]
+    pixels = callsign_pixels(glyphs, max_chars=MAX_CALLSIGN_CHARS)
+
+    tmp = Image.new("L", (WIDTH, HEIGHT), 0)
+    tpx = tmp.load()
+    for x, y in pixels:
+        if 0 <= x < WIDTH and 0 <= y < HEIGHT:
+            tpx[x, y] = 255
+    return tmp.resize((canvas_w, canvas_h), Image.NEAREST), 12
 
 
 def generate_logo(callsign):
@@ -132,12 +149,8 @@ def generate_logo(callsign):
     img = Image.composite(Image.new("L", (W, H), 255), img, hrv_layer.point(lambda p: 255 if p > 128 else 0))
     draw = ImageDraw.Draw(img)
 
-    shield_right_edge = shield_cx + (SHIELD_RECT_WIDTH * SCALE) / 2
-    call_cx = (shield_right_edge + W) / 2
     call_img, used_size = render_callsign(callsign.upper(), W, H, HEIGHT)
-    paste_x = int(call_cx - call_img.width / 2)
-    paste_y = int(H / 2 - call_img.height / 2)
-    img.paste(call_img, (paste_x, paste_y), call_img)
+    img = Image.composite(Image.new("L", (W, H), 255), img, call_img.point(lambda p: 255 if p > 128 else 0))
 
     final = img.resize((WIDTH, HEIGHT), Image.LANCZOS)
     final = final.point(lambda p: 255 if p > 110 else 0).convert("1")
