@@ -1,0 +1,89 @@
+# BAOFENG UV-K6x Firmware (Custom Fork)
+
+## Introduction
+
+This repository is a fork of the original [BAOFENG-UV-K6-Firmware](https://github.com/cnt7/BAOFENG-UV-K6-Firmware) source for the Baofeng UV-K6 / UV-K6 Plus / K63 handheld transceivers. It builds on top of the original CNT7 release and adds new features on top of the stock firmware behavior. The original upstream README has been preserved as [README_OG.md](README_OG.md).
+
+The code is written in C and targets the KD32F328CB (ARM Cortex-M0) MCU on the radio's mainboard. There is no RTOS and no emulator — the radio itself is the only test environment.
+
+## New Features in This Fork
+
+### HRV + Callsign Boot Splash
+
+The stock `POWER ON TYPE` menu setting (`LOGO` / `MESSAGE` / `VOLTAGE`) gains a 4th option: **CALLSIGN**. Selecting it draws the redrawn HRV shield badge logo alongside your callsign (entered via the existing power-on message field), rendered vertically down the right side of the screen using the radio's built-in font rather than a baked-in bitmap. The stock HRV logo has also been redrawn as a cleaner shield badge for the plain `LOGO` option.
+
+See [`docs/superpowers/specs/2026-08-16-dynamic-callsign-splash-design.md`](docs/superpowers/specs/2026-08-16-dynamic-callsign-splash-design.md) for the full design writeup.
+
+### CAT Control over the Programming Serial Port
+
+The radio now accepts a lightweight CAT (Computer Aided Transceiver) command protocol over the same USART1 programming cable connection used for CPS/codeplug uploads (115200 8N1). Commands are ASCII lines beginning with `$` and terminated with `\r` or `\n`, and coexist with the existing CPS handshake without interfering with it.
+
+Currently supported:
+
+| Command | Description |
+|---|---|
+| `$F\r\n` | Query the current VFO receive frequency, in whole Hz |
+| `$F<freq>\r\n` | Set the current VFO receive frequency, in whole Hz (e.g. `$F145090000\r\n` for 145.090000 MHz) |
+
+Notes:
+- No space is allowed between the command letter and its argument.
+- Frequency-set only works while the active side is in **VFO mode** — channel mode returns `ERR\r\n`.
+- Successful commands reply `OK\r\n` (or the requested value for queries); failures reply `ERR\r\n`.
+- Because `PTT_GetKeyVal()` shares PA10 with USART1_RX, PTT behavior can be affected while a CAT/programming cable is connected.
+
+A small CLI client for this protocol is included at [`tools/baocat.py`](tools/baocat.py) (stdlib-only, no `pyserial` required):
+
+```bash
+python3 tools/baocat.py -f              # read the active VFO frequency
+python3 tools/baocat.py -f 145.090      # set it (MHz, kHz-shorthand, or whole Hz all accepted)
+```
+
+### English-Translated Bootloader (`BFK6_Bootloader_en.exe`)
+
+The stock `BFK6_Bootloader.exe` flashing tool ships with a Chinese-only UI. This fork bundles an English-localized build, `BFK6_Bootloader_en.exe`, produced by directly translating the original tool's UI resources — it's a drop-in replacement with the same flashing workflow, just in English. See the [Uploading](#uploading) section below.
+
+## Building
+
+This fork keeps both of the original build paths in sync — see [`CLAUDE.md`](CLAUDE.md) for full details, including known cross-platform build gotchas and a from-scratch toolchain setup guide.
+
+### PlatformIO (primary)
+
+```bash
+pio pkg install -g -p https://github.com/cnt7/BAOFENG-UV-K6-Firmware
+pio run
+```
+
+Output binaries land in `./out/` as `bfk6-<timestamp>.bin`.
+
+### Makefile (bare `arm-none-eabi-gcc`)
+
+```bash
+make
+```
+
+Produces `bf_uvk6`, `bf_uvk6.bin`, and `bf_uvk6.hex` in the repo root, plus a size report. Useful as a fallback if the PlatformIO `openradiox` platform's pinned toolchain version isn't available from the package registry.
+
+On Linux, install the OpenOCD udev rules once so the programming cable is accessible without root:
+
+```bash
+sudo cp ~/.platformio/packages/tool-openocd-kd32/contrib/60-openocd.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+## Uploading
+
+Flashing requires a UV-K6 programming cable and, on Windows, `BFK6_Bootloader.exe` (or the English-localized `BFK6_Bootloader_en.exe` — see above):
+
+1. Power off the radio.
+2. Connect the programming cable.
+3. Hold both ORANGE side keys while powering on — the screen shows "UPDATE".
+4. Run `BFK6_Bootloader.exe`, select the built `.bin` file and the correct COM port.
+5. Click "按两个侧键开机进入升级 (Power on with side buttons pressed to Enter Upgrade)" — or, in `BFK6_Bootloader_en.exe`, the equivalent English-labeled button — to flash.
+
+## License
+
+Released under the BFPL-1.0 license — see [LICENSE](LICENSE).
+
+## Credits
+
+Based on upstream work by Baofeng and the CNT7 / BD4VOW contributor group — see [README_OG.md](README_OG.md) for the original credits. Thanks to all upstream contributors for the reverse-engineering and tooling that made this fork possible.
