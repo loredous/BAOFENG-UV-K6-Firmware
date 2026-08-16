@@ -272,13 +272,15 @@ const String *PwrOnCnStr[] =
 {
     "预设图标",
     "预设信息",
-    "电池电压"
+    "电池电压",
+    "呼号"
 };
 const String *PwrOnEnStr[] = 
 {
     "LOGO",
     "MESSAGE",
-    "VOLTAGE"
+    "VOLTAGE",
+    "CALLSIGN"
 };
 
 const String *SideKeyCnStr[] = 
