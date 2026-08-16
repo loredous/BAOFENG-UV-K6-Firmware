@@ -72,9 +72,6 @@ static void DrawPowerOnCallsign(void)
 
 extern void UI_DisplayPowerOn(void)
 {
-    U8 i;
-    U8 picDisBuf[1024+1] = {0};
-
     SC5620_SetContpastRatio(g_radioInform.brightness);
 
     if(g_radioInform.OpFlag1.Bit.b0 == 0)
@@ -83,6 +80,9 @@ extern void UI_DisplayPowerOn(void)
     }
     else if(g_radioInform.OpFlag1.Bit.b0 == 1)
     {
+        U8 i;
+        U8 picDisBuf[17] = {0};
+
         memset(picDisBuf,' ',16);
         for(i=0;i<16;i++)
         {

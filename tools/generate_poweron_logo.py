@@ -21,9 +21,10 @@ This does NOT touch anything else in BitMap.c -- it only replaces the
 `const U8 logoHrv[] = { ... };` array in place.
 
 Usage:
-  python3 tools/generate_poweron_logo.py K0JLB
-  python3 tools/generate_poweron_logo.py K0JLB --preview-only   # don't patch BitMap.c
-  python3 tools/generate_poweron_logo.py K0JLB --screen-mm 30x22
+  python3 tools/generate_poweron_logo.py                        # shield only (the normal case -- the firmware draws the real callsign dynamically at boot)
+  python3 tools/generate_poweron_logo.py --preview-only          # same, preview only, don't patch BitMap.c
+  python3 tools/generate_poweron_logo.py K0JLB --preview-only    # bake a static demo callsign into the PREVIEW only, to sanity-check layout -- do not use this to patch BitMap.c for a real build
+  python3 tools/generate_poweron_logo.py --screen-mm 30x22
 
 Requires: Pillow (`pip install pillow`).
 """
@@ -123,7 +124,7 @@ def render_callsign_stand_in_glyph(char, font):
     return glyph
 
 
-def render_callsign(callsign, canvas_w, canvas_h, avail_h_1x):
+def render_callsign(callsign, canvas_w, canvas_h):
     """Render the callsign using the exact firmware geometry (callsign_layout),
     with stand-in glyph pixel content (see render_callsign_stand_in_glyph)."""
     small_font = load_font(11)  # 11px, close to the real 6x12 cell's proportions
@@ -135,7 +136,7 @@ def render_callsign(callsign, canvas_w, canvas_h, avail_h_1x):
     for x, y in pixels:
         if 0 <= x < WIDTH and 0 <= y < HEIGHT:
             tpx[x, y] = 255
-    return tmp.resize((canvas_w, canvas_h), Image.NEAREST), 12
+    return tmp.resize((canvas_w, canvas_h), Image.NEAREST)
 
 
 def generate_logo(callsign):
@@ -149,12 +150,12 @@ def generate_logo(callsign):
     img = Image.composite(Image.new("L", (W, H), 255), img, hrv_layer.point(lambda p: 255 if p > 128 else 0))
     draw = ImageDraw.Draw(img)
 
-    call_img, used_size = render_callsign(callsign.upper(), W, H, HEIGHT)
+    call_img = render_callsign(callsign.upper(), W, H)
     img = Image.composite(Image.new("L", (W, H), 255), img, call_img.point(lambda p: 255 if p > 128 else 0))
 
     final = img.resize((WIDTH, HEIGHT), Image.LANCZOS)
     final = final.point(lambda p: 255 if p > 110 else 0).convert("1")
-    return final, used_size
+    return final
 
 
 def image_to_paged_bytes(img):
@@ -191,13 +192,13 @@ def patch_bitmap_c(c_array_text, name="logoHrv"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("callsign", help="Callsign to render down the right side, e.g. K0JLB")
+    ap.add_argument("callsign", nargs="?", default="", help="Callsign to bake into the LOGO bitmap as a static demo/preview (rarely what you want -- leave unset for shield-only, since the firmware renders the real callsign dynamically at boot from the user's Power on MSG setting). e.g. K0JLB")
     ap.add_argument("--preview-only", action="store_true", help="Only write preview PNGs, do not patch BitMap.c")
     ap.add_argument("--screen-mm", default="30x22", help="Measured physical visible screen size WxH in mm (default: 30x22)")
     ap.add_argument("--out-dir", type=Path, default=REPO_ROOT / "out" / "bitmap-preview")
     args = ap.parse_args()
 
-    img, used_font_size = generate_logo(args.callsign)
+    img = generate_logo(args.callsign)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     true_path = args.out_dir / "logoHrv_1to1.png"
@@ -209,7 +210,6 @@ def main():
     squashed_path = args.out_dir / "logoHrv_physical.png"
     img.resize((squashed_w, squashed_h), Image.NEAREST).save(squashed_path)
 
-    print(f"callsign font size settled at {used_font_size}px")
     print(f"preview: {true_path} (1:1 pixels)")
     print(f"preview: {squashed_path} (physical aspect ~{mm_w:g}x{mm_h:g}mm)")
 
