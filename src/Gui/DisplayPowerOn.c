@@ -29,6 +29,8 @@ extern void UI_DisplayPowerOn(void)
         DisplayBatteryVol(0);
     }
 
+    LCD_UpdateStateBar();
+    LCD_UpdateWorkAre();
     LcdBackLightSwitch(LED_ON);
     //延时500ms
     DelayMs(500);
