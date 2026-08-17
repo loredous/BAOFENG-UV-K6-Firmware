@@ -200,10 +200,25 @@ static U8 MeshSideIndex(U8 vfoSel)
     return (vfoSel == 1) ? 1 : 0;   /* 1=A -> index1, 2=B -> index0 */
 }
 
+/* MESH VFO生效索引: ACTIVE(0)跟随switchAB, A/B固定一侧。收发共用同一侧 */
+static U8 MeshSideIndexCfg(void)
+{
+    U8 sel = MESH_VFOSEL();
+
+    return (sel == 0) ? g_ChannelVfoInfo.switchAB : MeshSideIndex(sel);
+}
+
+/* 把工作侧整体切到idx: g_CurrentVfo/dualAB/当前信道号保持一致 */
+static void MeshSideSelect(U8 idx)
+{
+    g_ChannelVfoInfo.switchAB = idx;
+    g_ChannelVfoInfo.dualAB = idx;
+    g_CurrentVfo = &g_ChannelVfoInfo.chVfoInfo[idx];
+    g_ChannelVfoInfo.currentChannelNum = g_ChannelVfoInfo.channelNum[idx];
+}
+
 static U8 MeshRxAllowed(void)
 {
-    U8 sel;
-
     if (!MESH_ENABLED())
     {
         return 0;
@@ -224,8 +239,9 @@ static U8 MeshRxAllowed(void)
            actually reconfigured for RX -> armed-but-deaf. Wait one more pass. */
         return 0;
     }
-    sel = MESH_VFOSEL();
-    if (sel != 0 && g_CurrentVfo != &g_ChannelVfoInfo.chVfoInfo[MeshSideIndex(sel)])
+    /* ACTIVE时跟随switchAB, A/B时锁定该侧: 双守把g_CurrentVfo指向另一侧的
+       轮询窗口内不接收, 避免在错误的一侧武装FSK解调 */
+    if (g_CurrentVfo != &g_ChannelVfoInfo.chVfoInfo[MeshSideIndexCfg()])
     {
         return 0;
     }
@@ -273,11 +289,8 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     U8  bytes[MESH_FRAME_BYTES];
     U16 words[MESH_FRAME_WORDS];
     U16 waitMs;
-
-    if (MeshChannelBusy())
-    {
-        return MESH_TX_BUSY;
-    }
+    U8  savedSwitchAB;
+    U8  result;
 
     MeshProto_Build(bytes, f);
     MeshProto_BytesToWords(bytes, words);
@@ -289,13 +302,28 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     }
 
     DualStandbyWorkOFF();
+
+    /* MESH VFO选定的一侧同时用于收和发。Radio_EnterTxMode()内部会再调一次
+       DualStandbyWorkOFF() -> DualChannelSwitch2Main(), 后者按switchAB重置
+       g_CurrentVfo, 所以只改指针会被覆盖: 这里整体临时切换工作侧, 使发射
+       频率合法性检查、RFIC配置与功放频段选择都作用于真正发射的那一侧。
+       无论走哪条出口都在done处还原(单一还原点)。 */
+    savedSwitchAB = g_ChannelVfoInfo.switchAB;
+    MeshSideSelect(MeshSideIndexCfg());
+
+    if (MeshChannelBusy())                        /* 采样的是即将发射的那一侧 */
+    {
+        result = MESH_TX_BUSY;
+        goto done;
+    }
+
     meshDat.txInProgress = 1;     /* 抑制RF_TxTask() TX_READY分支的ANI/呼号音突发 */
     Radio_EnterTxMode();                          /* 含发射频率合法性检查 */
     if (g_rfState != RF_TX)
     {
         meshDat.txInProgress = 0;
-        RxReset();
-        return MESH_TX_REFUSED;                   /* 发射被禁止(频段/txForbid), 不重试 */
+        result = MESH_TX_REFUSED;                 /* 发射被禁止(频段/txForbid), 不重试 */
+        goto done;
     }
 
     /* Radio_EnterTxMode()仅同步设置g_rfState/置位g_rfTxState=TX_READY;
@@ -322,8 +350,12 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
     g_rfTxState = TX_STOP;
     meshDat.txInProgress = 0;
+    result = MESH_TX_OK;
+
+done:
+    MeshSideSelect(savedSwitchAB);                /* 还原用户所在的工作侧 */
     RxReset();
-    return MESH_TX_OK;
+    return result;
 }
 
 static void Mesh_TryRelay(void)
