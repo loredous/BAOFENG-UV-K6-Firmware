@@ -87,7 +87,104 @@ static void Mesh_StoreInbox(const STR_MESH_FRAME *f)
     }
 }
 
-static void Mesh_TryRelay(void) { meshDat.pendingRelay = 0; }
+static U8 MeshChannelBusy(void)
+{
+    /* 静噪级别0时GetSQLinkState恒为TRUE, 此时跳过忙检测 */
+    if (g_radioInform.sqlLevel == 0)
+    {
+        return 0;
+    }
+    return Rfic_GetSQLinkState() ? 1 : 0;
+}
+
+static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
+{
+    U8  bytes[MESH_FRAME_BYTES];
+    U16 words[MESH_FRAME_WORDS];
+    U16 waitMs;
+
+    if (MeshChannelBusy())
+    {
+        return 0;
+    }
+
+    MeshProto_Build(bytes, f);
+    MeshProto_BytesToWords(bytes, words);
+
+    if (meshDat.state == MESH_ARMED)
+    {
+        Rfic_ExitFSKMode();
+        meshDat.state = MESH_IDLE;
+    }
+
+    DualStandbyWorkOFF();
+    Radio_EnterTxMode();                          /* 含发射频率合法性检查 */
+    if (g_rfState != RF_TX)
+    {
+        RxReset();
+        return 0;                                 /* 发射被禁止(频段/txForbid) */
+    }
+
+    /* Radio_EnterTxMode()仅同步设置g_rfState/置位g_rfTxState=TX_READY;
+       真正切换RFIC到发射态(频率合成器/PA使能)在RF_TxTask()的TX_READY分支,
+       该分支正常情况下由调度器周期性调用RF_Task()驱动。Mesh_TxFrame()是
+       单次阻塞调用,不会自然经历下一轮调度, 因此这里显式驱动一次, 确保
+       写FSK帧前PA已经真正上电 (对应任务简报中的轮询兜底方案)。 */
+    for (waitMs = 0; waitMs < 100 && g_rfTxState == TX_READY; waitMs++)
+    {
+        RF_Task();
+        DelayMs(1);
+    }
+
+    Rfic_SetScramble(0, g_CurrentVfo->tx->frequency);   /* 法规: 禁用扰频 */
+    DelayMs(60);                                  /* 发射链路建立 */
+
+    Rfic_EnterMeshMode(1);
+    Rfic_MeshTransmit(words);
+    Rfic_ExitFSKMode();
+
+    /* 参照AppAlarm.c的发射拆除顺序 */
+    Rfic_SetPA(0);
+    Rfic_RxTxOnOffSetup(RFIC_IDLE);
+    RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
+    g_rfTxState = TX_STOP;
+    RxReset();
+    return 1;
+}
+
+static void Mesh_TryRelay(void)
+{
+    if (Mesh_TxFrame(&meshDat.relayFrame))
+    {
+        meshDat.pendingRelay = 0;
+    }
+    else
+    {
+        /* 信道忙: 重新退避 */
+        meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);
+    }
+}
+
+extern U8 Mesh_SendText(const U8 *text, U8 len)
+{
+    STR_MESH_FRAME f;
+
+    if (!MeshProto_CallsignValid(g_radioInform.meshCallsign))
+    {
+        return 0;                                 /* 呼号未设置 */
+    }
+    memset(&f, 0, sizeof(f));
+    f.ttl = MESH_TTL();
+    f.msgType = 0;
+    memcpy(f.origCs, g_radioInform.meshCallsign, 6);
+    memcpy(f.relayCs, g_radioInform.meshCallsign, 6);
+    f.msgId = ++meshDat.msgIdCtr;
+    f.len = (len > MESH_TEXT_MAX) ? MESH_TEXT_MAX : len;
+    memcpy(f.text, text, f.len);
+    MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* 勿中继自己的回声 */
+    return Mesh_TxFrame(&f);
+}
+
 static void Mesh_NotifyUi(void) { }
 
 static void Mesh_HandleRxFrame(U8 *raw)

@@ -170,6 +170,11 @@ extern Boolean CheckPowerBusy(void)
 
 extern void PowerSaveTask(void)
 {
+    if (MESH_ENABLED())
+    {
+        return;   /* Mesh需要持续接收, 禁用省电轮休 */
+    }
+
     if(alarmDat.alarmStates || g_sysRunPara.sysRunMode == MODE_SCAN)
     {//在报警模式或者是在扫描模式不省电
         return;
