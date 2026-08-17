@@ -360,7 +360,23 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     return (Mesh_TxFrame(&f) == MESH_TX_OK) ? 1 : 0;
 }
 
-static void Mesh_NotifyUi(void) { }
+static void Mesh_NotifyUi(void)
+{
+    if (g_sysRunPara.sysRunMode == MODE_MESH)
+    {
+        if (meshDat.uiScreen == MESHUI_INBOX)
+        {
+            DisplayMeshInbox();
+        }
+        return;
+    }
+    if (g_sysRunPara.sysRunMode == MODE_MAIN)
+    {
+        DisplayMeshPopup();
+        meshDat.popupTime = 5000;
+    }
+    LCD_UpdateStateBar();       /* 刷新未读角标 */
+}
 
 static void Mesh_HandleRxFrame(U8 *raw)
 {
@@ -403,6 +419,13 @@ extern void MeshTask(void)
     {
         meshDat.popupTime = 0;
         DisplayMeshInbox();
+    }
+
+    /* Task 10: 主界面弹窗超时(5s)后自动关闭, 与上面的MODE_MESH钩子按模式互斥 */
+    if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MAIN)
+    {
+        meshDat.popupTime = 0;
+        DisplayHomePage();
     }
 
     if (MeshRxAllowed())

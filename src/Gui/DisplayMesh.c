@@ -113,4 +113,22 @@ extern void DisplayMeshResult(const char *msg)
     LCD_UpdateWorkAre();
 }
 
-extern void DisplayMeshPopup(void)   { }
+extern void DisplayMeshPopup(void)
+{
+    STR_MESH_MSG *m = &meshInbox[0];
+    char line[24];
+    U8 n;
+
+    LCD_ClearWorkArea();
+    sprintf(line, "MSG %.6s:", m->origCs);
+    LCD_DisplayText(17, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
+    n = (m->len > 20) ? 20 : m->len;
+    memcpy(line, m->text, n);
+    line[n] = 0;
+    LCD_DisplayText(30, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
+    if (m->len > 20)
+    {
+        LCD_DisplayText(43, 2, (U8 *)"...", FONTSIZE_12x12, LCD_DIS_NORMAL);
+    }
+    LCD_UpdateWorkAre();
+}

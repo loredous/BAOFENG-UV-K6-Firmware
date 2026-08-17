@@ -251,6 +251,13 @@ extern void Main_Backspace(void)
 
 extern void KeyProcess_Main(U8 keyEvent)
 {
+    if (meshDat.popupTime != 0)
+    {
+        meshDat.popupTime = 0;
+        DisplayHomePage();
+        return;             /* 该按键仅用于关闭弹窗 */
+    }
+
     switch(keyEvent)
     {
         case KEYID_0:
