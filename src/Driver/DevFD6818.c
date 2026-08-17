@@ -1263,6 +1263,77 @@ U8  Rfic_ReadFskData(U16 *pData)
     }
 }
 
+/*****************************************************************/
+/*                            MESH                              */
+/*****************************************************************/
+#define MESH_FRAME_BYTES_RF   64
+#define MESH_FRAME_WORDS_RF   32
+
+/****************************************************************************
+* 函 数 名: Rfic_EnterMeshMode
+* 功能描述: 进入Mesh短信FSK模式(64字节定长帧) flagTx: 0=接收 1=发射
+****************************************************************************/
+void Rfic_EnterMeshMode(U8 flagTx)
+{
+    Rfic_WriteWord(0x58, 0x00C1);                 /* FSK 1200bps 模式 */
+    Rfic_WriteWord(0x70, 0x00E0);                 /* Gain */
+    Rfic_WriteWord(0x72, FSK_BAUD);               /* 1200bps */
+    Rfic_WriteWord(0x5C, 0x5665);                 /* 同步字 */
+    Rfic_WriteWord(0x5D, (MESH_FRAME_BYTES_RF - 1) << 8);
+
+    Rfic_WriteWord(0x59, REG_59 | 0x4000);        /* 清FIFO */
+    if (flagTx == 0)
+    {
+        Rfic_WriteWord(0x59, REG_59 | 0x1000);    /* 使能FSK接收 */
+        Rfic_WriteWord(0x3F, 0x2000);
+    }
+}
+
+/****************************************************************************
+* 函 数 名: Rfic_MeshTransmit
+* 功能描述: 发送一帧64字节Mesh数据, 阻塞约520ms
+****************************************************************************/
+U8 Rfic_MeshTransmit(U16 *pData)
+{
+    U8 i;
+
+    Rfic_WriteWord(0x3F, 0x8000);
+    Rfic_WriteWord(0x59, REG_59 | 0x8000);
+    Rfic_WriteWord(0x59, REG_59);
+
+    for (i = 0; i < MESH_FRAME_WORDS_RF; i++)
+    {
+        Rfic_WriteWord(0x5F, pData[i]);
+    }
+    Rfic_WriteWord(0x59, REG_59 | 0x0800);        /* fsk_tx_en */
+    DelayMs(520);                                 /* 64B*8bit/1200bps=427ms + 前导/同步余量 */
+    Rfic_WriteWord(0x59, REG_59);
+    return 1;
+}
+
+/****************************************************************************
+* 函 数 名: Rfic_ReadMeshData
+* 功能描述: 读取一帧Mesh数据, 返回1表示硬件CRC校验通过
+****************************************************************************/
+U8 Rfic_ReadMeshData(U16 *pData)
+{
+    U8  i;
+    U16 temp;
+
+    for (i = 0; i < MESH_FRAME_WORDS_RF; i++)
+    {
+        pData[i] = Rfic_ReadWord(0x5F);
+    }
+
+    Rfic_WriteWord(0x02, 0x0000);
+    temp = Rfic_ReadWord(0x0B);
+    if (temp & 0x10)
+    {
+        return 1;
+    }
+    return 0;
+}
+
 
 #define MDC_LEN               14  // 0 - 127
 void Rfic_EnterMDC1200Mode(void)

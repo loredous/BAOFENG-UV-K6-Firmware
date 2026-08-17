@@ -144,6 +144,12 @@ extern U8  Rfic_FskTransmit(U16 *pData);
 extern U8  Rfic_GetFskRxFlag(void);
 extern U8  Rfic_ReadFskData(U16 *pData);
 /*****************************************************************/
+/*                            MESH                               */
+/*****************************************************************/
+extern void Rfic_EnterMeshMode(U8 flagTx);
+extern U8   Rfic_MeshTransmit(U16 *pData);
+extern U8   Rfic_ReadMeshData(U16 *pData);
+/*****************************************************************/
 /*                            DTMF                               */
 /*****************************************************************/
 extern void Rfic_EnterDTMFMode(U8  flagTx);
