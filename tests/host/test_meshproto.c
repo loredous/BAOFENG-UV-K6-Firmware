@@ -45,6 +45,23 @@ int main(void)
     buf[1] = (3 << 4) | 1;
     assert(MeshProto_Parse(buf, &g) == 0);     /* reserved msgType */
 
+    /* over-the-air bytes must be printable ASCII (GB2312 lead bytes would
+       let LCD_DisplayText() run past the string terminator) */
+    MeshProto_Build(buf, &f);
+    buf[16 + 3] = 0xA1;
+    assert(MeshProto_Parse(buf, &g) == 0);     /* non-ASCII inside text */
+    MeshProto_Build(buf, &f);
+    buf[2 + 2] = 0xFF;
+    assert(MeshProto_Parse(buf, &g) == 0);     /* non-ASCII inside origCs */
+    MeshProto_Build(buf, &f);
+    buf[9 + 5] = 0x00;
+    assert(MeshProto_Parse(buf, &g) == 0);     /* non-ASCII inside relayCs */
+    MeshProto_Build(buf, &f);
+    buf[16 + 10] = 0xA1;                       /* padding past len is not text */
+    assert(MeshProto_Parse(buf, &g) == 1);
+    MeshProto_Build(buf, &f);
+    assert(MeshProto_Parse(buf, &g) == 1);     /* all printable */
+
     /* dedup: 16-entry ring keyed on (origCs, msgId) */
     MeshProto_DedupReset();
     assert(MeshProto_DedupCheckAdd(f.origCs, 7) == 1);

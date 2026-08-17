@@ -18,6 +18,11 @@ static unsigned char same6(const unsigned char *a, const unsigned char *b)
     return 1;
 }
 
+static unsigned char printable(unsigned char c)
+{
+    return (c >= 0x20 && c <= 0x7E) ? 1 : 0;
+}
+
 extern void MeshProto_Build(unsigned char *out64, const STR_MESH_FRAME *f)
 {
     unsigned char i;
@@ -37,6 +42,18 @@ extern unsigned char MeshProto_Parse(const unsigned char *in64, STR_MESH_FRAME *
     if (in64[0] != MESH_MAGIC) return 0;
     if ((in64[1] & 0x0F) != 0) return 0;        /* only msgType 0 in v1 */
     if (in64[15] > MESH_TEXT_MAX) return 0;
+    /* Over-the-air bytes are untrusted: anything outside printable ASCII is
+       rejected. LCD_DisplayText() treats a byte >= 0xA1 as a GB2312 lead byte
+       and consumes the following byte, which can step over the terminating
+       NUL of an inbox string. */
+    for (i = 0; i < MESH_CS_LEN; i++)
+    {
+        if (!printable(in64[2 + i]) || !printable(in64[9 + i])) return 0;
+    }
+    for (i = 0; i < in64[15]; i++)
+    {
+        if (!printable(in64[16 + i])) return 0;
+    }
     f->ttl = (unsigned char)(in64[1] >> 4);
     f->msgType = (unsigned char)(in64[1] & 0x0F);
     copy6(f->origCs, &in64[2]);
