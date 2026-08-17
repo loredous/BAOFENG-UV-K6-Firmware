@@ -75,5 +75,42 @@ extern void DisplayMeshRead(void)
     LCD_UpdateWorkAre();
 }
 
-extern void DisplayMeshCompose(void) { }
+extern void DisplayMeshCompose(void)
+{
+    char line[24];
+    U8 i, y, start;
+
+    LCD_ClearWorkArea();
+    sprintf(line, "MSG %d/%d", meshDat.composeLen, MESH_TEXT_MAX);
+    LCD_DisplayText(17, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
+
+    /* 显示末尾两行, 光标为下划线 */
+    start = (meshDat.composeLen > 40) ? (U8)(meshDat.composeLen - 40) : 0;
+    for (i = 0; i < 2; i++)
+    {
+        U8 off = (U8)(start + i * 20);
+        U8 n = 0;
+        while (n < 20 && off + n < meshDat.composeLen)
+        {
+            line[n] = meshDat.composeBuf[off + n];
+            n++;
+        }
+        if (off + n == meshDat.composeLen && n < 20)
+        {
+            line[n++] = '_';
+        }
+        line[n] = 0;
+        y = 30 + i * 13;
+        LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
+    }
+    LCD_UpdateWorkAre();
+}
+
+extern void DisplayMeshResult(const char *msg)
+{
+    LCD_ClearWorkArea();
+    LCD_DisplayText(30, 40, (U8 *)msg, FONTSIZE_12x12, LCD_DIS_NORMAL);
+    LCD_UpdateWorkAre();
+}
+
 extern void DisplayMeshPopup(void)   { }

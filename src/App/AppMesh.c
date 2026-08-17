@@ -85,9 +85,109 @@ extern void KeyProcess_Mesh(U8 keyEvent)
     }
 }
 
-/* Task 9 replaces both of these */
-extern void KeyProcess_MeshCompose(U8 keyEvent) { (void)keyEvent; }
-extern void Mesh_ComposeStart(void) { }
+/* 键序: 与手机九宫格一致; 0=空格, *提供标点 */
+static const char * const tapTable[10] =
+{
+    " 0", "1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9"
+};
+static const char tapPunct[] = ".,?!/-+";
+
+#define COMPOSE_TAP_MS  800
+
+extern void Mesh_ComposeStart(void)
+{
+    if (!MeshProto_CallsignValid(g_radioInform.meshCallsign))
+    {
+        DisplayMeshResult("SET CALLSIGN");
+        BeepOut(BEEP_ERROR);
+        return;
+    }
+    meshDat.uiScreen = MESHUI_COMPOSE;
+    meshDat.composeLen = 0;
+    meshDat.composeLastKey = 0xFF;
+    meshDat.composeTapIdx = 0;
+    meshDat.composeTapTime = 0;
+    DisplayMeshCompose();
+}
+
+static void ComposeCommitPending(void)
+{
+    meshDat.composeLastKey = 0xFF;
+    meshDat.composeTapTime = 0;
+}
+
+static void ComposeTap(U8 key, const char *set)
+{
+    U8 setLen = (U8)strlen(set);
+
+    if (meshDat.composeLastKey == key && meshDat.composeTapTime != 0 && meshDat.composeLen != 0)
+    {
+        /* 同键连按: 在原位循环字符 */
+        meshDat.composeTapIdx = (U8)((meshDat.composeTapIdx + 1) % setLen);
+        meshDat.composeBuf[meshDat.composeLen - 1] = set[meshDat.composeTapIdx];
+    }
+    else
+    {
+        if (meshDat.composeLen >= MESH_TEXT_MAX)
+        {
+            BeepOut(BEEP_ERROR);
+            return;
+        }
+        meshDat.composeTapIdx = 0;
+        meshDat.composeBuf[meshDat.composeLen++] = set[0];
+        meshDat.composeLastKey = key;
+    }
+    meshDat.composeTapTime = COMPOSE_TAP_MS;
+    DisplayMeshCompose();
+}
+
+extern void KeyProcess_MeshCompose(U8 keyEvent)
+{
+    switch (keyEvent)
+    {
+        case KEYID_0: case KEYID_1: case KEYID_2: case KEYID_3: case KEYID_4:
+        case KEYID_5: case KEYID_6: case KEYID_7: case KEYID_8: case KEYID_9:
+            ComposeTap(keyEvent, tapTable[keyEvent - KEYID_0]);
+            break;
+        case KEYID_STAR:
+            ComposeTap(keyEvent, tapPunct);
+            break;
+        case KEYID_WELL:                        /* # = 退格 */
+            ComposeCommitPending();
+            if (meshDat.composeLen != 0)
+            {
+                meshDat.composeLen--;
+                DisplayMeshCompose();
+            }
+            break;
+        case KEYID_MENU:                        /* 发送 */
+            ComposeCommitPending();
+            if (meshDat.composeLen == 0)
+            {
+                BeepOut(BEEP_ERROR);
+                break;
+            }
+            if (Mesh_SendText(meshDat.composeBuf, meshDat.composeLen))
+            {
+                DisplayMeshResult("SENT");
+                meshDat.uiScreen = MESHUI_INBOX;
+                meshDat.popupTime = 1000;       /* 短暂显示SENT后由MeshTask刷回 */
+            }
+            else
+            {
+                DisplayMeshResult("BUSY");
+                BeepOut(BEEP_ERROR);            /* 停留在编辑器, 可重试 */
+            }
+            break;
+        case KEYID_EXIT:
+            ComposeCommitPending();
+            meshDat.uiScreen = MESHUI_INBOX;
+            DisplayMeshInbox();
+            break;
+        default:
+            break;
+    }
+}
 
 /* chVfoInfo索引: 依据PublType.h switchAB注释 0:B段 1:A段 —— 上机核对! */
 static U8 MeshSideIndex(U8 vfoSel)
@@ -294,6 +394,16 @@ extern void MeshTask(void)
 {
     U16 raw[MESH_FRAME_WORDS];
     U8  bytes[MESH_FRAME_BYTES];
+
+    /* SENT弹窗计时结束: popupTime由SysTickHandler递减到1的那一次触发一次性
+       重绘, 覆盖掉RF_TxTask() TX_STOP分支在SENT弹出后一拍调用的
+       DisplayHomePage()留下的画面。仅限MODE_MESH, 避免与Task 10的MODE_MAIN
+       popupTime钩子冲突。 */
+    if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MESH)
+    {
+        meshDat.popupTime = 0;
+        DisplayMeshInbox();
+    }
 
     if (MeshRxAllowed())
     {
