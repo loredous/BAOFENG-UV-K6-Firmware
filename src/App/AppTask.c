@@ -9,6 +9,7 @@ extern void App_10msTask(void)
     PTT_ScanTask();
     FmTaskFunc();
     CatControlTask();
+    MeshTask();
 }
 
 extern void App_50msTask(void)
@@ -99,6 +100,9 @@ extern void AppRunTask(void)
                        break;    
                    case MODE_DTMF:
                        KeyProcess_DtmfInput(keyEvent);
+                       break;
+                   case MODE_MESH:
+                       KeyProcess_Mesh(keyEvent);
                        break;
                    case MODE_MAIN:
                    default:

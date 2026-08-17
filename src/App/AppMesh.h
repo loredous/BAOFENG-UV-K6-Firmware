@@ -1,0 +1,50 @@
+#ifndef __APPMESH_H
+#define __APPMESH_H
+
+#define MESH_INBOX_SIZE   10
+
+#define MESH_ENABLED()    (g_radioInform.meshCfg & 0x01)
+#define MESH_VFOSEL()     ((g_radioInform.meshCfg >> 1) & 0x03)
+#define MESH_TTL()        ((g_radioInform.meshCfg >> 3) & 0x07)
+
+enum { MESH_IDLE = 0, MESH_ARMED };
+enum { MESHUI_INBOX = 0, MESHUI_READ, MESHUI_COMPOSE };
+
+typedef struct
+{
+    U8  origCs[6];
+    U8  relayCs[6];
+    U8  len;
+    U8  unread;
+    U8  text[48];
+} STR_MESH_MSG;
+
+typedef struct
+{
+    U8  state;          /* MESH_IDLE / MESH_ARMED */
+    U8  uiScreen;       /* MESHUI_* , valid in MODE_MESH */
+    U8  cursor;         /* inbox selection index */
+    U8  unreadCnt;
+    U8  inboxCnt;
+    U8  msgIdCtr;
+    U8  pendingRelay;
+    STR_MESH_FRAME relayFrame;
+    U16 backoffTime;    /* ms, decremented in SysTickHandler */
+    U16 popupTime;      /* ms, decremented in SysTickHandler */
+    U8  composeLen;
+    U8  composeBuf[48];
+    U8  composeLastKey;
+    U8  composeTapIdx;
+    U16 composeTapTime; /* ms, decremented in SysTickHandler */
+} STR_MESH;
+
+extern STR_MESH meshDat;
+extern STR_MESH_MSG meshInbox[MESH_INBOX_SIZE];
+
+extern void Mesh_EnterMode(void);
+extern void Mesh_ExitMode(void);
+extern void KeyProcess_Mesh(U8 keyEvent);
+extern void MeshTask(void);
+extern U8   Mesh_SendText(const U8 *text, U8 len);   /* Task 7 fills in */
+
+#endif

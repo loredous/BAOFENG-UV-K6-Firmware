@@ -84,6 +84,19 @@ extern void SysTickHandler(void)
                 g_inputbuf.time--;
             }
 
+            if (meshDat.backoffTime != 0)
+            {
+                meshDat.backoffTime--;
+            }
+            if (meshDat.popupTime != 0)
+            {
+                meshDat.popupTime--;
+            }
+            if (meshDat.composeTapTime != 0)
+            {
+                meshDat.composeTapTime--;
+            }
+
             if(g_menuInfo.menuExitTime)
             {
                 g_menuInfo.menuExitTime--;

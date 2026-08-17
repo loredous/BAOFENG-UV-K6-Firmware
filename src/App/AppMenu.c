@@ -277,15 +277,15 @@ extern void Menu_GetSubItemPara(U8 menuIndex)
             g_menuInfo.selectedItem = g_radioInform.alarmMode;
             break;
         case S_SK1:
-            g_menuInfo.subMaxItem = 7;
+            g_menuInfo.subMaxItem = 8;
             g_menuInfo.selectedItem = g_radioInform.userSideKey[0];
             break;
         case S_SKL1:
-            g_menuInfo.subMaxItem = 7;
+            g_menuInfo.subMaxItem = 8;
             g_menuInfo.selectedItem = g_radioInform.userSideKey[1];
             break;
         case S_SK2:
-            g_menuInfo.subMaxItem = 7;
+            g_menuInfo.subMaxItem = 8;
             g_menuInfo.selectedItem = g_radioInform.userSideKey[2];
             break;
         case S_ABR:  
