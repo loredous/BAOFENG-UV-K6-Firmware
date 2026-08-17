@@ -17,6 +17,11 @@ LDFLAGS = -mcpu=cortex-m0 -Os -Wl,--gc-sections,--relax -mthumb --specs=nosys.sp
 
 TARGET = bf_uvk6
 
+# Host unit tests (make test)
+CC_HOST = gcc
+HOST_CFLAGS = -std=gnu11 -Wall
+HOST_TESTDIR = build-host
+
 ifeq ($(OS),Windows_NT)
 TOP := $(dir $(realpath $(lastword $(MAKEFILE_LIST))))
 else
@@ -162,4 +167,12 @@ clean:
 	rm -f $(TARGET).bin $(TARGET).hex $(TARGET) $(OBJS) $(DEPS)
 	@find . -type f -name '*.i' -delete
 	@find . -name '*.s' -not -path './src/Libraries/CMSIS/Device/support/*' -delete
-	rm -rf linkmap.map
+	rm -rf linkmap.map $(HOST_TESTDIR)
+
+# Host-side unit tests: built with the native compiler, no radio required.
+test:
+	@mkdir -p $(HOST_TESTDIR)
+	$(CC_HOST) $(HOST_CFLAGS) -o $(HOST_TESTDIR)/test_meshproto tests/host/test_meshproto.c src/App/MeshProto.c
+	./$(HOST_TESTDIR)/test_meshproto
+
+.PHONY: all rebuild clean test .FORCE

@@ -10,3 +10,5 @@ bf_uvk6
 .vscode
 .pio
 __pycache__/
+/build-host/
+

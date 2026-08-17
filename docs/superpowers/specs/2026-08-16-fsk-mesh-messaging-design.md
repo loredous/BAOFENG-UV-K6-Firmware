@@ -148,8 +148,9 @@ Screens:
 Passive surfaces:
 - **Receive popup** on the main screen: beep + callsign/text in the work area
   until timeout or keypress; stored unread regardless.
-- **Status-bar envelope** with unread count (new paged-format bitmap in
-  `BitMap.c`); cleared when the inbox is opened.
+- **Status-bar envelope** indicator (new paged-format bitmap in
+  `BitMap.c`); count not shown in v1. Shown while any message is unread,
+  cleared as messages are opened.
 
 RAM budget: 10 × 64 B inbox + relay buffer + dedup ring ≈ ~900 B of `.bss` —
 comfortable within the ~17 K shared region.

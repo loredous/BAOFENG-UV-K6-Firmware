@@ -69,7 +69,7 @@ This extracts to your home directory and only touches `PATH` — no system packa
 Every `.c` starts with `#include "includes.h"`, which pulls in *every* module header plus the global state. There are no per-module include lists — a new header must be added to `src/Common/Includes.h` (and `-I` paths in both `Makefile` and `platformio.ini` if it lives in a new directory).
 
 ### Cooperative scheduler (no RTOS)
-`SysTick_Handler` → `SysTickHandler()` (`src/Driver/Systick.c`) ticks at 1 kHz. It sets `g_msFlag` / `g_10msFlag` / `g_50msFlag` / `g_100msFlag` / `g_500msFlag` and decrements essentially every software timer in the firmware (TOT, power save, backlight, DTMF match, scan dwell, menu exit, VOX delays…). `main()` polls those flags and dispatches to `App_10msTask` / `App_50msTask` / `App_100msTask` / `App_500msTask` in `src/App/AppTask.c`, then always runs `AppRunTask()` and `AlarmTask()`.
+`SysTick_Handler` → `SysTickHandler()` (`src/Driver/Systick.c`) ticks at 1 kHz. It sets `g_msFlag` / `g_10msFlag` / `g_50msFlag` / `g_100msFlag` / `g_500msFlag` and decrements essentially every software timer in the firmware (TOT, power save, backlight, DTMF match, scan dwell, menu exit, VOX delays…). `main()` polls those flags and dispatches to `App_10msTask` / `App_50msTask` / `App_100msTask` / `App_500msTask` in `src/App/AppTask.c`, then always runs `AppRunTask()` and `AlarmTask()`. `MeshTask()` (FSK mesh messaging, `MODE_MESH`) rides on the 10 ms task.
 
 **Timer semantics:** a "timer" is a `U16` counted down by the ISR; consumers test for zero. If you add one, decrement it in `SysTickHandler` at the right cadence.
 
@@ -80,10 +80,10 @@ Every `.c` starts with `#include "includes.h"`, which pulls in *every* module he
 ### Layers (`src/`)
 | Dir | Role |
 |---|---|
-| `App/` | Modes/features: main screen, menu, scan, search, FM, weather, DTMF, alarm, dual-watch, stopwatch, battery |
+| `App/` | Modes/features: main screen, menu, scan, search, FM, weather, DTMF, alarm, dual-watch, stopwatch, battery, mesh messaging (`AppMesh.c` mode/TX/RX logic, `MeshProto.c` host-testable frame codec) |
 | `Core/` | `Radio.c` (channel/VFO data model + tuning), `RadioTask.c` (RX/TX state machines), `Functions.c` (misc UI-level actions) |
 | `Driver/` | Chip drivers: `DevFD6818` (RF transceiver), `Sc5260` (LCD), `NorFlash` (SPI NOR), `Rda5807` (FM RX), `keyboard`, `key_ptt`, `Systick`, `crc`, `RadioDataStorage` / `RadioDataReset` (persistence) |
-| `Gui/` | Screen rendering into the LCD framebuffer |
+| `Gui/` | Screen rendering into the LCD framebuffer (`DisplayMesh.c` = mesh inbox/read/composer/popup) |
 | `CPS/` | `ProgromFlash.c` — the PC serial programming protocols |
 | `BSP/` | `Board.c` (clock/GPIO/SPI/USART/ADC init + ISRs), `BoardFun.c` (LEDs, backlight, speaker, RF power switching, power-off) |
 | `Voice/` | Beeps (`Beep.c`) and DMA-driven voice playback from SPI flash |
@@ -113,6 +113,7 @@ There is one shared mutable world, declared in `src/Common/Globe.h` and typed in
 - **`g_CurrentVfo`** — pointer into `chVfoInfo[]`. **Everything RF-facing dereferences this**, and dual-watch (`DualStandbyTask()`) repoints it to the *other* side between polls. Call `DualStandbyWorkOFF()` before any operation that assumes `g_CurrentVfo == &chVfoInfo[switchAB]` — the existing code does this religiously.
 - `g_sysRunPara` (`STR_SYSTEM`) — run-time state: mode, RX/TX flag structs, moni, LED, battery.
 - `g_rfState` / `g_rfRxState` / `g_rfTxState`, `g_scanInfo`, `g_menuInfo`, `g_keyScan`, `g_inputbuf`, `dualStandby`, `alarmDat`, `dtmfInfo`, `bandRang`, `g_rfMoudel`.
+- **`meshDat` / `meshInbox`** (`src/App/AppMesh.h`) — RAM-only mesh runtime state (mode screen, arm state, timers, compose buffer, pending relay) plus a 10-slot inbox; never persisted, cleared at power-on.
 
 ## Frequency representation (get this wrong and nothing works)
 
