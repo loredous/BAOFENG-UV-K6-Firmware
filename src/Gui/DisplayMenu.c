@@ -64,6 +64,10 @@ const STR_MENU_ITEM MenuList[] =
     {vo_Null,    "Radio Interrupt","收音打断"},
     {vo_initialization,"Reset","恢复出厂设置"},
     {vo_Null,    "STOP WATCH","秒表功能"},
+    {vo_Null,   "MESH","MESH"},
+    {vo_Null,   "MESH TTL","MESH TTL"},
+    {vo_Null,   "MESH VFO","MESH VFO"},
+    {vo_Null,   "MESH CALLSIGN","MESH CALLSIGN"},
     {vo_Null,    "VERSION","版本信息"},
 };
 
@@ -806,6 +810,18 @@ extern void Menu_GetSubItemString(U8 menuIndex)
                     sprintf(disBuf,"%s",OnSelEnStr[g_menuInfo.selectedItem]);
                 }
                 break;
+            case S_MESH:
+                sprintf(disBuf, "%s", (g_menuInfo.selectedItem == 0) ? "OFF" : "ON");
+                break;
+            case S_MESHTTL:
+                sprintf(disBuf, "%d", g_menuInfo.selectedItem);
+                break;
+            case S_MESHVFO:
+            {
+                const char *vfoStr[3] = {"ACTIVE", "A", "B"};
+                sprintf(disBuf, "%s", vfoStr[g_menuInfo.selectedItem]);
+                break;
+            }
             case S_INFO:
                 if(g_menuInfo.selectedItem == 0)
                 {

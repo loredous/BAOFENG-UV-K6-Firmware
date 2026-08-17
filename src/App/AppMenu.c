@@ -317,6 +317,32 @@ extern void Menu_GetSubItemPara(U8 menuIndex)
             g_menuInfo.subMaxItem = 1;
             g_menuInfo.selectedItem = 0;
             break;
+        case S_MESH:
+            g_menuInfo.subMaxItem = 2;
+            g_menuInfo.selectedItem = g_radioInform.meshCfg & 0x01;
+            break;
+        case S_MESHTTL:
+            g_menuInfo.subMaxItem = 8;
+            g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 3) & 0x07;
+            break;
+        case S_MESHVFO:
+            g_menuInfo.subMaxItem = 3;
+            g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 1) & 0x03;
+            break;
+        case S_MESHCS:
+            g_menuInfo.inputMode = MENU_ONE_CHAR;
+            g_inputbuf.maxLen = 6;
+            g_inputbuf.isFirstInput = 0xaa;
+            if (MeshProto_CallsignValid(g_radioInform.meshCallsign))
+            {
+                U8 n;
+                for (n = 0; n < 6 && g_radioInform.meshCallsign[n] != ' '; n++)
+                {
+                    g_inputbuf.buf[n] = g_radioInform.meshCallsign[n];
+                }
+                g_inputbuf.len = n;
+            }
+            break;
         case S_INFO:
         default:
             g_menuInfo.inputMode = MENU_ONE_NULL;
@@ -1354,6 +1380,30 @@ extern void Menu_SaveSelectItem(U8 menuIndex)
             Menu_ExitMode();
             EnterStopWatchMode();
             break;
+        case S_MESH:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x01) | (g_menuInfo.selectedItem & 0x01);
+            break;
+        case S_MESHTTL:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x38) | ((g_menuInfo.selectedItem & 0x07) << 3);
+            break;
+        case S_MESHVFO:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x06) | ((g_menuInfo.selectedItem & 0x03) << 1);
+            break;
+        case S_MESHCS:
+        {
+            U8 n, c;
+            memset(g_radioInform.meshCallsign, ' ', 6);
+            for (n = 0; n < g_inputbuf.len && n < 6; n++)
+            {
+                c = g_inputbuf.buf[n];
+                if (c >= 'a' && c <= 'z') c -= 32;           /* force uppercase */
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+                {
+                    g_radioInform.meshCallsign[n] = c;
+                }
+            }
+            break;
+        }
         case S_INFO:
         default:
             break;
