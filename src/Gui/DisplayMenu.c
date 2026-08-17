@@ -811,11 +811,11 @@ extern void Menu_GetSubItemString(U8 menuIndex)
                 {
                     if(g_radioInform.language == LANG_CN)
                     {
-                        sprintf(disBuf,"软件版本:%s","V0.01"); 
+                        sprintf(disBuf,"软件版本:%.7s",FW_VERSION); 
                     }
                     else
                     {
-                        sprintf(disBuf,"Firmware:%s","V01  "); 
+                        sprintf(disBuf,"Firmware:%.7s",FW_VERSION); 
                     }
                 }
                 else
