@@ -300,12 +300,6 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     MeshProto_Build(bytes, f);
     MeshProto_BytesToWords(bytes, words);
 
-    if (meshDat.state == MESH_ARMED)
-    {
-        Rfic_ExitFSKMode();
-        meshDat.state = MESH_IDLE;
-    }
-
     DualStandbyWorkOFF();
 
     /* MESH VFO选定的一侧同时用于收和发。Radio_EnterTxMode()内部会再调一次
@@ -318,8 +312,16 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
 
     if (MeshChannelBusy())                        /* 采样的是即将发射的那一侧 */
     {
+        /* 信道忙, 本次不发射: 不拆除FSK/不RxReset(), 避免每次退避重试都打断
+           正在进行的通话音频(见done处的result判断) */
         result = MESH_TX_BUSY;
         goto done;
+    }
+
+    if (meshDat.state == MESH_ARMED)
+    {
+        Rfic_ExitFSKMode();
+        meshDat.state = MESH_IDLE;
     }
 
     meshDat.txInProgress = 1;     /* 抑制RF_TxTask() TX_READY分支的ANI/呼号音突发 */
@@ -358,8 +360,11 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     result = MESH_TX_OK;
 
 done:
-    MeshSideSelect(savedSwitchAB);                /* 还原用户所在的工作侧 */
-    RxReset();
+    MeshSideSelect(savedSwitchAB);                /* 还原用户所在的工作侧: 所有出口都要走 */
+    if (result != MESH_TX_BUSY)
+    {
+        RxReset();                                /* 信道忙时跳过: 未改动RFIC状态, 无需重配 */
+    }
     return result;
 }
 
