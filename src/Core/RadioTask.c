@@ -362,7 +362,7 @@ extern void RF_TxTask(void)
            Rfic_RxTxOnOffSetup(RFIC_IDLE);
            ResetTimeKeyLockAndPowerSave();
            if(g_sysRunPara.sysRunMode != MODE_MESH)
-           {//网格模式下主界面不是当前画面, 重绘会覆盖SENT提示/收件箱
+           {//In Mesh mode the main screen isn't the current screen; redrawing it would overwrite the SENT prompt/inbox
                DisplayHomePage();
            }
            RF_PowerSet(g_ChannelVfoInfo.BandFlag,PWR_OFF);

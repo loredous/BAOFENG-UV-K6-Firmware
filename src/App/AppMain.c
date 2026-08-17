@@ -255,7 +255,7 @@ extern void KeyProcess_Main(U8 keyEvent)
     {
         meshDat.popupTime = 0;
         DisplayHomePage();
-        return;             /* 该按键仅用于关闭弹窗 */
+        return;             /* This keypress is only used to dismiss the popup */
     }
 
     switch(keyEvent)

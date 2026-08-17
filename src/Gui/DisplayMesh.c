@@ -1,6 +1,6 @@
 #include "includes.h"
 
-/* 阅读界面: 标题行 + 3行正文, 行距12像素 (见DisplayMeshRead()内的几何说明) */
+/* Read screen: title line + 3 lines of body text, 12px line spacing (see the geometry note inside DisplayMeshRead()) */
 #define MESHREAD_Y0   12
 #define MESHREAD_DY   12
 
@@ -18,7 +18,7 @@ extern void DisplayMeshInbox(void)
         return;
     }
 
-    /* 3行窗口(y=14/26/38), 光标行反显; y=50留给操作提示 */
+    /* 3-line window (y=14/26/38), cursor row inverted; y=50 reserved for the action hint */
     for (row = 0; row < 3; row++)
     {
         idx = (meshDat.cursor / 3) * 3 + row;

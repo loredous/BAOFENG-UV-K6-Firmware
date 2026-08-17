@@ -10,20 +10,20 @@ extern void Mesh_EnterMode(void)
         BeepOut(BEEP_ERROR);
         return;
     }
-    ExitAllFunction(0);         /* 先拆除当前模式(FM/菜单/天气/秒表/搜索), 避免叠加运行 */
+    ExitAllFunction(0);         /* Tear down the current mode (FM/menu/weather/stopwatch/search) first, to avoid stacking modes */
     DualStandbyWorkOFF();
-    meshDat.popupTime = 0;      /* 防御性清理: 避免残留的主界面弹窗计时在此后异常触发 */
-    meshDat.pendingRelay = 0;   /* 丢弃进入时仍未发出的中继 */
+    meshDat.popupTime = 0;      /* Defensive cleanup: avoid a leftover main-screen popup timer firing later by mistake */
+    meshDat.pendingRelay = 0;   /* Drop any relay still unsent when entering */
     g_sysRunPara.sysRunMode = MODE_MESH;
     meshDat.uiScreen = MESHUI_INBOX;
     meshDat.cursor = 0;
-    /* 未读计数不在此清零: 逐条打开消息时递减, 与列表中的'*'标记保持一致 */
+    /* Unread count is not cleared here: it decrements as each message is opened, kept in sync with the '*' marker in the list */
     DisplayMeshInbox();
 }
 
 extern void Mesh_ExitMode(void)
 {
-    meshDat.popupTime = 0;      /* 避免遗留的SENT弹窗计时误触主界面弹窗关闭键 */
+    meshDat.popupTime = 0;      /* Avoid a leftover SENT popup timer accidentally triggering the main-screen popup-close key */
     g_sysRunPara.sysRunMode = MODE_MAIN;
     DisplayHomePage();
 }
@@ -67,7 +67,7 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                 }
             }
             break;
-        case KEYID_STAR:                     /* * = 新建消息 */
+        case KEYID_STAR:                     /* * = compose new message */
             if (meshDat.uiScreen == MESHUI_INBOX)
             {
                 Mesh_ComposeStart();         /* Task 9 */
@@ -89,7 +89,7 @@ extern void KeyProcess_Mesh(U8 keyEvent)
     }
 }
 
-/* 键序: 与手机九宫格一致; 0=空格, *提供标点 */
+/* Key mapping matches a phone T9 keypad; 0=space, * provides punctuation */
 static const char * const tapTable[10] =
 {
     " 0", "1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9"
@@ -97,7 +97,7 @@ static const char * const tapTable[10] =
 static const char tapPunct[] = ".,?!/-+";
 
 #define COMPOSE_TAP_MS  2000
-#define MESH_RELAY_DEADLINE_MS  3000    /* 中继排队后的最长存活时间 */
+#define MESH_RELAY_DEADLINE_MS  3000    /* Max lifetime of a queued relay before it's dropped */
 
 extern void Mesh_ComposeStart(void)
 {
@@ -127,7 +127,7 @@ static void ComposeTap(U8 key, const char *set)
 
     if (meshDat.composeLastKey == key && meshDat.composeTapTime != 0 && meshDat.composeLen != 0)
     {
-        /* 同键连按: 在原位循环字符 */
+        /* Same key pressed again: cycle the character in place */
         meshDat.composeTapIdx = (U8)((meshDat.composeTapIdx + 1) % setLen);
         meshDat.composeBuf[meshDat.composeLen - 1] = set[meshDat.composeTapIdx];
     }
@@ -157,7 +157,7 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
         case KEYID_STAR:
             ComposeTap(keyEvent, tapPunct);
             break;
-        case KEYID_WELL:                        /* # = 退格 */
+        case KEYID_WELL:                        /* # = backspace */
             ComposeCommitPending();
             if (meshDat.composeLen != 0)
             {
@@ -165,7 +165,7 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
                 DisplayMeshCompose();
             }
             break;
-        case KEYID_MENU:                        /* 发送 */
+        case KEYID_MENU:                        /* send */
             ComposeCommitPending();
             if (meshDat.composeLen == 0)
             {
@@ -177,15 +177,15 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
                 case MESH_TX_OK:
                     DisplayMeshResult("SENT");
                     meshDat.uiScreen = MESHUI_INBOX;
-                    meshDat.popupTime = 1000;   /* 短暂显示SENT后由MeshTask刷回 */
+                    meshDat.popupTime = 1000;   /* Briefly show SENT, then MeshTask refreshes the screen back */
                     break;
-                case MESH_TX_REFUSED:           /* 频段禁发/txForbid: 重试无用 */
+                case MESH_TX_REFUSED:           /* Band TX-disabled/txForbid: retrying is pointless */
                     DisplayMeshResult("TX DISABLED");
-                    BeepOut(BEEP_ERROR);        /* 停留在编辑器 */
+                    BeepOut(BEEP_ERROR);        /* Stay in the composer */
                     break;
-                default:                        /* MESH_TX_BUSY: 信道忙, 可重试 */
+                default:                        /* MESH_TX_BUSY: channel busy, may retry */
                     DisplayMeshResult("BUSY");
-                    BeepOut(BEEP_ERROR);        /* 停留在编辑器 */
+                    BeepOut(BEEP_ERROR);        /* Stay in the composer */
                     break;
             }
             break;
@@ -199,14 +199,15 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
     }
 }
 
-/* chVfoInfo索引: 实机验证 index0 = A段, index1 = B段。
-   注意 PublType.h 中 switchAB 的注释 "0:B段 1:A段" 与实际相反, 勿以其为准。 */
+/* chVfoInfo index: verified on real hardware, index0 = side A, index1 = side B.
+   Note the PublType.h comment on switchAB says "0:side B 1:side A", which is the
+   opposite of the verified behavior — do not trust it. */
 static U8 MeshSideIndex(U8 vfoSel)
 {
-    return (vfoSel == 1) ? 0 : 1;   /* 1=A -> index0, 2=B -> index1 (实机验证) */
+    return (vfoSel == 1) ? 0 : 1;   /* 1=A -> index0, 2=B -> index1 (verified on real hardware) */
 }
 
-/* MESH VFO生效索引: ACTIVE(0)跟随switchAB, A/B固定一侧。收发共用同一侧 */
+/* Effective MESH VFO index: ACTIVE(0) follows switchAB, A/B pin to a fixed side. RX and TX share the same side */
 static U8 MeshSideIndexCfg(void)
 {
     U8 sel = MESH_VFOSEL();
@@ -214,7 +215,7 @@ static U8 MeshSideIndexCfg(void)
     return (sel == 0) ? g_ChannelVfoInfo.switchAB : MeshSideIndex(sel);
 }
 
-/* 把工作侧整体切到idx: g_CurrentVfo/dualAB/当前信道号保持一致 */
+/* Switch the whole working side to idx: keeps g_CurrentVfo/dualAB/current channel number consistent */
 static void MeshSideSelect(U8 idx)
 {
     g_ChannelVfoInfo.switchAB = idx;
@@ -245,8 +246,9 @@ static U8 MeshRxAllowed(void)
            actually reconfigured for RX -> armed-but-deaf. Wait one more pass. */
         return 0;
     }
-    /* ACTIVE时跟随switchAB, A/B时锁定该侧: 双守把g_CurrentVfo指向另一侧的
-       轮询窗口内不接收, 避免在错误的一侧武装FSK解调 */
+    /* Follow switchAB when ACTIVE, lock to that side when A/B: during the dual-watch
+       window where g_CurrentVfo points at the other side, do not receive — avoids
+       arming the FSK demod on the wrong side */
     if (g_CurrentVfo != &g_ChannelVfoInfo.chVfoInfo[MeshSideIndexCfg()])
     {
         return 0;
@@ -280,7 +282,7 @@ static void Mesh_StoreInbox(const STR_MESH_FRAME *f)
 
 static U8 MeshChannelBusy(void)
 {
-    /* 静噪级别0时GetSQLinkState恒为TRUE, 此时跳过忙检测 */
+    /* At squelch level 0, GetSQLinkState is always TRUE, so skip the busy check in that case */
     if (g_radioInform.sqlLevel == 0)
     {
         return 0;
@@ -288,8 +290,9 @@ static U8 MeshChannelBusy(void)
     return Rfic_GetSQLinkState() ? 1 : 0;
 }
 
-/* 返回值: MESH_TX_OK / MESH_TX_BUSY(可恢复,信道忙) / MESH_TX_REFUSED(持久性拒发,
-   频段禁发/txForbid,不应重试) —— 调用方必须区分对待 */
+/* Return value: MESH_TX_OK / MESH_TX_BUSY (recoverable, channel busy) / MESH_TX_REFUSED
+   (permanent refusal, band TX-disabled/txForbid, should not retry) — callers must
+   handle these differently */
 static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
 {
     U8  bytes[MESH_FRAME_BYTES];
@@ -303,18 +306,21 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
 
     DualStandbyWorkOFF();
 
-    /* MESH VFO选定的一侧同时用于收和发。Radio_EnterTxMode()内部会再调一次
-       DualStandbyWorkOFF() -> DualChannelSwitch2Main(), 后者按switchAB重置
-       g_CurrentVfo, 所以只改指针会被覆盖: 这里整体临时切换工作侧, 使发射
-       频率合法性检查、RFIC配置与功放频段选择都作用于真正发射的那一侧。
-       无论走哪条出口都在done处还原(单一还原点)。 */
+    /* The side selected by the MESH VFO setting is used for both RX and TX.
+       Radio_EnterTxMode() internally calls DualStandbyWorkOFF() ->
+       DualChannelSwitch2Main() again, which resets g_CurrentVfo based on switchAB,
+       so just changing the pointer would get overwritten: here we temporarily
+       switch the whole working side instead, so the TX-frequency legality check,
+       RFIC configuration and PA band selection all act on the side that actually
+       transmits. Every exit path restores it at done: (single restore point). */
     savedSwitchAB = g_ChannelVfoInfo.switchAB;
     MeshSideSelect(MeshSideIndexCfg());
 
-    if (MeshChannelBusy())                        /* 采样的是即将发射的那一侧 */
+    if (MeshChannelBusy())                        /* Sampled on the side about to transmit */
     {
-        /* 信道忙, 本次不发射: 不拆除FSK/不RxReset(), 避免每次退避重试都打断
-           正在进行的通话音频(见done处的result判断) */
+        /* Channel busy, don't transmit this time: don't tear down FSK, don't RxReset() —
+           avoids interrupting an in-progress voice call every time a backoff retry happens
+           (see the result handling at done:) */
         result = MESH_TX_BUSY;
         goto done;
     }
@@ -325,34 +331,36 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
         meshDat.state = MESH_IDLE;
     }
 
-    meshDat.txInProgress = 1;     /* 抑制RF_TxTask() TX_READY分支的ANI/呼号音突发 */
-    Radio_EnterTxMode();                          /* 含发射频率合法性检查 */
+    meshDat.txInProgress = 1;     /* Suppress the ANI/callsign-tone burst in RF_TxTask()'s TX_READY branch */
+    Radio_EnterTxMode();                          /* Includes the TX-frequency legality check */
     if (g_rfState != RF_TX)
     {
         meshDat.txInProgress = 0;
-        result = MESH_TX_REFUSED;                 /* 发射被禁止(频段/txForbid), 不重试 */
+        result = MESH_TX_REFUSED;                 /* TX is prohibited (band/txForbid), don't retry */
         goto done;
     }
 
-    /* Radio_EnterTxMode()仅同步设置g_rfState/置位g_rfTxState=TX_READY;
-       真正切换RFIC到发射态(频率合成器/PA使能)在RF_TxTask()的TX_READY分支,
-       该分支正常情况下由调度器周期性调用RF_Task()驱动。Mesh_TxFrame()是
-       单次阻塞调用,不会自然经历下一轮调度, 因此这里显式驱动一次, 确保
-       写FSK帧前PA已经真正上电 (对应任务简报中的轮询兜底方案)。 */
+    /* Radio_EnterTxMode() only synchronously sets g_rfState and sets g_rfTxState=TX_READY;
+       actually switching the RFIC into TX state (frequency synthesizer / PA enable) happens
+       in RF_TxTask()'s TX_READY branch, which is normally driven by the scheduler calling
+       RF_Task() periodically. Mesh_TxFrame() is a single blocking call and won't naturally
+       see the next scheduler pass, so we explicitly drive it once here to make sure the PA
+       is really powered up before writing the FSK frame (the polling fallback described in
+       the task brief). */
     for (waitMs = 0; waitMs < 100 && g_rfTxState == TX_READY; waitMs++)
     {
         RF_Task();
         DelayMs(1);
     }
 
-    Rfic_SetScramble(0, g_CurrentVfo->tx->frequency);   /* 法规: 禁用扰频 */
-    DelayMs(60);                                  /* 发射链路建立 */
+    Rfic_SetScramble(0, g_CurrentVfo->tx->frequency);   /* Regulatory: scrambling disabled */
+    DelayMs(60);                                  /* TX chain settling time */
 
     Rfic_EnterMeshMode(1);
     Rfic_MeshTransmit(words);
     Rfic_ExitFSKMode();
 
-    /* 参照AppAlarm.c的发射拆除顺序 */
+    /* Mirrors the TX teardown order used in AppAlarm.c */
     Rfic_SetPA(0);
     Rfic_RxTxOnOffSetup(RFIC_IDLE);
     RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
@@ -361,10 +369,10 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     result = MESH_TX_OK;
 
 done:
-    MeshSideSelect(savedSwitchAB);                /* 还原用户所在的工作侧: 所有出口都要走 */
+    MeshSideSelect(savedSwitchAB);                /* Restore the user's working side: every exit path goes through here */
     if (result != MESH_TX_BUSY)
     {
-        RxReset();                                /* 信道忙时跳过: 未改动RFIC状态, 无需重配 */
+        RxReset();                                /* Skipped when the channel was busy: RFIC state wasn't touched, no reconfig needed */
     }
     return result;
 }
@@ -375,13 +383,13 @@ static void Mesh_TryRelay(void)
 
     if (result == MESH_TX_BUSY)
     {
-        /* 信道忙: 可恢复, 重新退避 */
+        /* Channel busy: recoverable, back off and retry */
         meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);
     }
     else
     {
-        /* OK或REFUSED均不再重试: REFUSED是持久性的(频段/txForbid),
-           无限重试只会导致WaitPttRelease()反复触发蜂鸣 */
+        /* Neither OK nor REFUSED is retried: REFUSED is permanent (band/txForbid),
+           and retrying forever would just make WaitPttRelease() beep repeatedly */
         meshDat.pendingRelay = 0;
     }
 }
@@ -392,11 +400,11 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
 
     if (!MESH_ENABLED() || text == 0 || len == 0)
     {
-        return MESH_TX_REFUSED;                   /* 功能关闭或无正文: 不可重试 */
+        return MESH_TX_REFUSED;                   /* Feature disabled or empty body: not retryable */
     }
     if (!MeshProto_CallsignValid(g_radioInform.meshCallsign))
     {
-        return MESH_TX_REFUSED;                   /* 呼号未设置: 不可重试 */
+        return MESH_TX_REFUSED;                   /* Callsign not set: not retryable */
     }
     memset(&f, 0, sizeof(f));
     f.ttl = MESH_TTL();
@@ -406,8 +414,8 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     f.msgId = ++meshDat.msgIdCtr;
     f.len = (len > MESH_TEXT_MAX) ? MESH_TEXT_MAX : len;
     memcpy(f.text, text, f.len);
-    MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* 勿中继自己的回声 */
-    return Mesh_TxFrame(&f);                      /* MESH_TX_OK/BUSY/REFUSED原样上报 */
+    MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* Don't relay our own echo */
+    return Mesh_TxFrame(&f);                      /* MESH_TX_OK/BUSY/REFUSED reported as-is */
 }
 
 static void Mesh_NotifyUi(void)
@@ -425,7 +433,7 @@ static void Mesh_NotifyUi(void)
         DisplayMeshPopup();
         meshDat.popupTime = 5000;
     }
-    DisplayStateBar();          /* 重新绘制并推送状态栏, 刷新未读角标 */
+    DisplayStateBar();          /* Redraw and push the status bar, to refresh the unread badge */
 }
 
 static void Mesh_HandleRxFrame(U8 *raw)
@@ -445,15 +453,15 @@ static void Mesh_HandleRxFrame(U8 *raw)
     BeepOut(BEEP_FASTSW);
     Mesh_NotifyUi();                 /* Task 10: popup / badge / list refresh */
 
-    /* 中继: TTL>0 且本机呼号有效 */
+    /* Relay: TTL>0 and this radio's callsign is valid */
     if (f.ttl > 0 && MeshProto_CallsignValid(g_radioInform.meshCallsign))
     {
         f.ttl--;
         memcpy(f.relayCs, g_radioInform.meshCallsign, 6);
         meshDat.relayFrame = f;
         meshDat.pendingRelay = 1;
-        meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);  /* 随机退避 */
-        meshDat.relayDeadline = MESH_RELAY_DEADLINE_MS;         /* 超时未发出即丢弃 */
+        meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);  /* Random backoff */
+        meshDat.relayDeadline = MESH_RELAY_DEADLINE_MS;         /* Dropped if not sent before this expires */
     }
 }
 
@@ -462,27 +470,30 @@ extern void MeshTask(void)
     U16 raw[MESH_FRAME_WORDS];
     U8  bytes[MESH_FRAME_BYTES];
 
-    /* SENT弹窗计时结束: popupTime由SysTickHandler递减到1的那一次触发一次性
-       重绘, 覆盖掉RF_TxTask() TX_STOP分支在SENT弹出后一拍调用的
-       DisplayHomePage()留下的画面。仅限MODE_MESH, 避免与Task 10的MODE_MAIN
-       popupTime钩子冲突。 */
+    /* SENT popup timer expiring: the one-shot redraw that fires when SysTickHandler
+       decrements popupTime down to 1 overwrites the screen left behind by the
+       DisplayHomePage() call that RF_TxTask()'s TX_STOP branch makes one tick after
+       SENT is shown. Limited to MODE_MESH, to avoid conflicting with Task 10's
+       MODE_MAIN popupTime hook below. */
     if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MESH)
     {
         meshDat.popupTime = 0;
         if (meshDat.uiScreen == MESHUI_INBOX)
-        {//期间用户可能已经进了别的网格画面, 不要抢画
+        {//the user may have already navigated to a different mesh screen in the meantime; don't steal the display
             DisplayMeshInbox();
         }
     }
 
-    /* Task 10: 主界面弹窗超时(5s)后自动关闭, 与上面的MODE_MESH钩子按模式互斥 */
+    /* Task 10: auto-close the main-screen popup after its 5 s timeout; mutually exclusive
+       with the MODE_MESH hook above by mode */
     if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MAIN)
     {
         meshDat.popupTime = 0;
         DisplayHomePage();
     }
 
-    /* 排队的中继超时未发出(信道长期忙/长时间离开可发送状态): 丢弃, 不再堆积 */
+    /* Queued relay timed out without being sent (channel busy for a long time / left the
+       sendable state for a long time): drop it rather than let it pile up */
     if (meshDat.pendingRelay && meshDat.relayDeadline == 0)
     {
         meshDat.pendingRelay = 0;
@@ -503,7 +514,7 @@ extern void MeshTask(void)
                 MeshProto_WordsToBytes(raw, bytes);
                 Mesh_HandleRxFrame(bytes);
             }
-            Rfic_EnterMeshMode(0);   /* 清FIFO重新武装 */
+            Rfic_EnterMeshMode(0);   /* Clear the FIFO and re-arm */
         }
 
         if (meshDat.pendingRelay && meshDat.backoffTime == 0)
@@ -515,6 +526,6 @@ extern void MeshTask(void)
     {
         Rfic_ExitFSKMode();
         meshDat.state = MESH_IDLE;
-        meshDat.pendingRelay = 0;   /* 已撤防(含MESH关闭): 丢弃待发中继 */
+        meshDat.pendingRelay = 0;   /* Disarmed (including MESH being turned off): drop any pending relay */
     }
 }

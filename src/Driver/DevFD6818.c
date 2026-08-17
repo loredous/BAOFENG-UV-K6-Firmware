@@ -1270,27 +1270,28 @@ U8  Rfic_ReadFskData(U16 *pData)
 #define MESH_FRAME_WORDS_RF   32
 
 /****************************************************************************
-* 函 数 名: Rfic_EnterMeshMode
-* 功能描述: 进入Mesh短信FSK模式(64字节定长帧) flagTx参数保留用于API对称性
+* Function: Rfic_EnterMeshMode
+* Purpose: Enter Mesh text-message FSK mode (fixed 64-byte frame). The flagTx
+*          parameter is kept for API symmetry.
 ****************************************************************************/
 void Rfic_EnterMeshMode(U8 flagTx)
 {
-    (void)flagTx;                                  /* 参数保留,与厂商API对称 */
+    (void)flagTx;                                  /* Parameter kept for symmetry with the vendor API */
 
-    Rfic_WriteWord(0x58, 0x00C1);                 /* FSK 1200bps 模式 */
+    Rfic_WriteWord(0x58, 0x00C1);                 /* FSK 1200bps mode */
     Rfic_WriteWord(0x70, 0x00E0);                 /* Gain */
     Rfic_WriteWord(0x72, FSK_BAUD);               /* 1200bps */
-    Rfic_WriteWord(0x5C, 0x5665);                 /* 同步字 */
+    Rfic_WriteWord(0x5C, 0x5665);                 /* Sync word */
     Rfic_WriteWord(0x5D, (MESH_FRAME_BYTES_RF - 1) << 8);
 
-    Rfic_WriteWord(0x59, REG_59 | 0x4000);        /* 清FIFO */
-    Rfic_WriteWord(0x59, REG_59 | 0x1000);        /* 使能FSK接收 */
+    Rfic_WriteWord(0x59, REG_59 | 0x4000);        /* Clear FIFO */
+    Rfic_WriteWord(0x59, REG_59 | 0x1000);        /* Enable FSK RX */
     Rfic_WriteWord(0x3F, 0x2000);
 }
 
 /****************************************************************************
-* 函 数 名: Rfic_MeshTransmit
-* 功能描述: 发送一帧64字节Mesh数据, 阻塞约520ms
+* Function: Rfic_MeshTransmit
+* Purpose: Transmit one 64-byte Mesh frame, blocks for about 520ms.
 ****************************************************************************/
 U8 Rfic_MeshTransmit(U16 *pData)
 {
@@ -1305,14 +1306,14 @@ U8 Rfic_MeshTransmit(U16 *pData)
         Rfic_WriteWord(0x5F, pData[i]);
     }
     Rfic_WriteWord(0x59, REG_59 | 0x0800);        /* fsk_tx_en */
-    DelayMs(520);                                 /* 64B*8bit/1200bps=427ms + 前导/同步余量 */
+    DelayMs(520);                                 /* 64B*8bit/1200bps=427ms + preamble/sync margin */
     Rfic_WriteWord(0x59, REG_59);
     return 1;
 }
 
 /****************************************************************************
-* 函 数 名: Rfic_ReadMeshData
-* 功能描述: 读取一帧Mesh数据, 返回1表示硬件CRC校验通过
+* Function: Rfic_ReadMeshData
+* Purpose: Read one Mesh data frame; returns 1 when the hardware CRC check passes.
 ****************************************************************************/
 U8 Rfic_ReadMeshData(U16 *pData)
 {

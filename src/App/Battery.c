@@ -172,7 +172,7 @@ extern void PowerSaveTask(void)
 {
     if (MESH_ENABLED())
     {
-        return;   /* Mesh需要持续接收, 禁用省电轮休 */
+        return;   /* Mesh needs to keep receiving; disable power-save duty cycling */
     }
 
     if(alarmDat.alarmStates || g_sysRunPara.sysRunMode == MODE_SCAN)

@@ -5,7 +5,7 @@ extern void SysTickHandler(void)
     g_msCont++;
     g_msFlag = TRUE;
 
-    /* Mesh软件定时器, 单位ms (须在1ms层级递减) */
+    /* Mesh software timers, in ms (must be decremented at the 1 ms tick level) */
     if (meshDat.backoffTime != 0)
     {
         meshDat.backoffTime--;

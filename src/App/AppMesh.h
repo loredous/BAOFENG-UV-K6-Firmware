@@ -4,7 +4,7 @@
 #define MESH_INBOX_SIZE   10
 
 #define MESH_ENABLED()    (g_radioInform.meshCfg & 0x01)
-/* 0=ACTIVE, 1=A, 2=B; 3是非法值(旧码本/CPS写入), 归一到ACTIVE */
+/* 0=ACTIVE, 1=A, 2=B; 3 is invalid (leftover codeplug/CPS write), normalized to ACTIVE */
 #define MESH_VFOSEL()     (((((g_radioInform.meshCfg) >> 1) & 0x03) > 2) ? 0 : (((g_radioInform.meshCfg) >> 1) & 0x03))
 #define MESH_TTL()        ((g_radioInform.meshCfg >> 3) & 0x07)
 
