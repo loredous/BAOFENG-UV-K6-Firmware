@@ -150,7 +150,7 @@ Four index-aligned tables must be edited together for any menu change:
 | `src/App/AppMenu.c` — `Menu_SaveSelectItem()` | commit `selectedItem` back into `g_radioInform` / `chVfoInfo` / raw records |
 | `src/Gui/DisplayMenu.c` — `Menu_GetSubItemString()` | render the selected value |
 
-`MENU_MAX_CNT` (`DisplayMenu.h`, currently 55) bounds scrolling and numeric jump; the tables currently hold **56** rows, so the last one (`S_INFO`/"VERSION") is unreachable in the menu. Bump `MENU_MAX_CNT` when adding items.
+`MENU_MAX_CNT` (`DisplayMenu.h`, currently 60) bounds scrolling and numeric jump; the tables currently hold **60** rows, so the last one (`S_INFO`/"VERSION") is reachable. Bump `MENU_MAX_CNT` when adding items.
 
 Per-channel settings must be written to **both** the decoded copy (`chVfoInfo[switchAB]`) **and** the raw record (`channelInfo[]` in channel mode, `vfoInfo[]` in VFO mode) — see the `S_WN`/`S_TXPR` cases for the pattern.
 
@@ -219,6 +219,7 @@ CRC (`CRC_ValidationCalc`) covers `cmd` through the last data byte. Commands: `0
 ## Conventions & gotchas
 
 - **Mixed file encodings.** `src/App/AppMenu.c`, `src/Gui/DisplayMain.c` and `src/Gui/DisplayMenu.c` are **GB2312/GB18030** (Chinese comments and UI strings); everything else is UTF-8/ASCII. Do not rewrite these files wholesale or normalize their encoding — targeted edits only, and read them with `iconv -f GB18030 -t UTF-8` when you need the comments. Menu labels carry both `nameEn` and `nameCn`.
+- **Editing the GB18030 files above.** A normal text-editing tool (this includes the Edit tool) round-trips the whole file through its own decode/encode and assumes UTF-8, which silently corrupts every Chinese string in the file even when the actual old/new text you're touching is pure ASCII — this happened while building the mesh-messaging feature (`git diff --stat` showed hundreds of spurious insertions/deletions, and `iconv -f GB18030 -t UTF-8` failed with "illegal input sequence"). Edit these files only via raw byte-level I/O (e.g. Python `open(path,'rb')`/`open(path,'wb')`, locating insertion points by `bytes.find()` on an ASCII anchor and splicing in new ASCII byte sequences) so no existing byte is ever decoded/re-encoded, and verify afterward with `iconv -f GB18030 -t UTF-8 <file> > /dev/null` (must exit 0) plus a `git diff --stat` sanity check that only the intended lines changed.
 - Comments are predominantly Chinese; the function-header block comment style (`函 数 名` / `功能描述` / `输入参数`) is the house style for new driver-level functions.
 - `extern` is used on function *definitions*, not just declarations, throughout. Match it.
 - Types are the `U8/U16/U32/S8…/Boolean` aliases from `PublType.h`, not `uint8_t`, outside the vendor libraries.
