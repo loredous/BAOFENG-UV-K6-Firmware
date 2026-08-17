@@ -70,6 +70,7 @@ OBJS += src/Core/RadioTask.o
 
 # CPS
 OBJS += src/CPS/ProgromFlash.o
+OBJS += src/CPS/CatControl.o
 
 # Driver
 OBJS += src/Driver/crc.o

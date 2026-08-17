@@ -19,6 +19,7 @@ extern void ChannelDown(U8 isScan, U8 brocast);
 extern void ChannelNumTypeIn(STR_INPUTBOX *input);
 extern void VfoFreqUp(U8 isScan);
 extern void VfoFreqDown(U8 isScan);
+extern void CalculateVfoTxFreq(void);
 extern void VfoFreqSave(void);
 extern void VfoFreqTypeIn(STR_INPUTBOX *input);
 
