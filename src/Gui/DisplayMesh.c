@@ -12,12 +12,13 @@ extern void DisplayMeshInbox(void)
     LCD_ClearWorkArea();
     if (meshDat.inboxCnt == 0)
     {
-        LCD_DisplayText(30, 25, (U8 *)"NO MESSAGES", FONTSIZE_12x12, LCD_DIS_NORMAL);
+        LCD_DisplayText(26, 25, (U8 *)"NO MESSAGES", FONTSIZE_12x12, LCD_DIS_NORMAL);
+        DisplayMeshHint("* TO COMPOSE");
         LCD_UpdateWorkAre();
         return;
     }
 
-    /* 3行窗口, 光标行反显 */
+    /* 3行窗口(y=14/26/38), 光标行反显; y=50留给操作提示 */
     for (row = 0; row < 3; row++)
     {
         idx = (meshDat.cursor / 3) * 3 + row;
@@ -25,7 +26,7 @@ extern void DisplayMeshInbox(void)
         {
             break;
         }
-        y = 17 + row * 13;
+        y = 14 + row * 12;
 
         /* preview: unread marker + 6-char callsign + space + up to 10 chars of text,
            built with explicit memcpy/length math (not sprintf precision + a hand
@@ -41,6 +42,7 @@ extern void DisplayMeshInbox(void)
         LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12,
                         (idx == meshDat.cursor) ? LCD_DIS_INVERT : LCD_DIS_NORMAL);
     }
+    DisplayMeshHint("* TO COMPOSE");
     LCD_UpdateWorkAre();
 }
 
@@ -67,10 +69,11 @@ extern void DisplayMeshRead(void)
     }
     LCD_DisplayText(MESHREAD_Y0, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
 
-    /* 正文按20字符宽换行, 3行×20 >= 48字符正文全部可见。
-       工作区是第1~7页(y=8..63)共56行, 4行12像素正好排下: 首行y=12,
-       末行y=48时最后一个像素落在y=59。y再大(如56)会让SC5260_DisplayArea()
-       的第二次半页写落到gLcdBuffer[8], 越界。 */
+    /* Body wraps at 20 chars; 3 rows x 20 >= 48 so the whole text is visible.
+       The work area is pages 1..7 (y = 8..63), 56 rows, which fits exactly four
+       12-px rows: header at y=12, last body row at y=48 (last pixel y=59). Any
+       lower (e.g. y=56) makes SC5260_DisplayArea()'s second half-page write land
+       in gLcdBuffer[8] — out of bounds. */
     for (i = 0; i < 3 && i * 20 < m->len; i++)
     {
         n = (U8)((m->len - i * 20) > 20 ? 20 : (m->len - i * 20));
@@ -89,9 +92,10 @@ extern void DisplayMeshCompose(void)
 
     LCD_ClearWorkArea();
     sprintf(line, "MSG %d/%d", meshDat.composeLen, MESH_TEXT_MAX);
-    LCD_DisplayText(17, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
+    LCD_DisplayText(14, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
 
-    /* 显示末尾两行, 光标为下划线 */
+    /* Show the last two 20-char rows of the buffer with '_' as the cursor;
+       rows at y=26/38, hint row at y=50 (see DisplayMeshHint). */
     start = (meshDat.composeLen > 40) ? (U8)(meshDat.composeLen - 40) : 0;
     for (i = 0; i < 2; i++)
     {
@@ -107,10 +111,22 @@ extern void DisplayMeshCompose(void)
             line[n++] = '_';
         }
         line[n] = 0;
-        y = 30 + i * 13;
+        y = 26 + i * 12;
         LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
     }
+    DisplayMeshHint("MENU TO SEND");
     LCD_UpdateWorkAre();
+}
+
+/* One-line key hint on the bottom row of the work area (y=50: base page 6 with a
+   guarded spill into page 7 — the lowest row a 12-px glyph fits without touching
+   gLcdBuffer[8]). Right-aligned assuming 6-px ASCII glyphs; caller flushes. */
+extern void DisplayMeshHint(const char *hint)
+{
+    U8 len = (U8)strlen(hint);
+    U8 x = (len * 6 < 126) ? (U8)(126 - len * 6) : 0;
+
+    LCD_DisplayText(50, x, (U8 *)hint, FONTSIZE_12x12, LCD_DIS_NORMAL);
 }
 
 extern void DisplayMeshResult(const char *msg)

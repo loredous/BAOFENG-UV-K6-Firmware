@@ -4,5 +4,6 @@ extern void DisplayMeshInbox(void);
 extern void DisplayMeshRead(void);
 extern void DisplayMeshCompose(void);
 extern void DisplayMeshResult(const char *msg);
+extern void DisplayMeshHint(const char *hint);
 extern void DisplayMeshPopup(void);
 #endif
