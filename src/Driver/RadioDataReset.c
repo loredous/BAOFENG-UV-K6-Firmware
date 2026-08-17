@@ -232,10 +232,12 @@ extern void ResetRadioFunData(void)
     U8  i;
     U32 addr;
     U8  writeBuf[16] = {0x00};
-    
+
     memcpy((U8  *)&g_radioInform.sqlLevel,RADIO_INFORM_DEFAULT, sizeof(STR_RADIOINFORM));
     memset(powerOnMsg,0xFF,16);
-    
+    memset(g_radioInform.meshCallsign, ' ', 6);
+    g_radioInform.meshCfg = (3 << 3);   /* mesh off, VFO Active, TTL 3 */
+
     Flash_SaveRadioImfosData();
 
     SpiFlash_EraseSector(DTMFINFOR_ADDR);
