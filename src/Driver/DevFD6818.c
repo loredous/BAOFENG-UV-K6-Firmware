@@ -1271,10 +1271,12 @@ U8  Rfic_ReadFskData(U16 *pData)
 
 /****************************************************************************
 * 函 数 名: Rfic_EnterMeshMode
-* 功能描述: 进入Mesh短信FSK模式(64字节定长帧) flagTx: 0=接收 1=发射
+* 功能描述: 进入Mesh短信FSK模式(64字节定长帧) flagTx参数保留用于API对称性
 ****************************************************************************/
 void Rfic_EnterMeshMode(U8 flagTx)
 {
+    (void)flagTx;                                  /* 参数保留,与厂商API对称 */
+
     Rfic_WriteWord(0x58, 0x00C1);                 /* FSK 1200bps 模式 */
     Rfic_WriteWord(0x70, 0x00E0);                 /* Gain */
     Rfic_WriteWord(0x72, FSK_BAUD);               /* 1200bps */
@@ -1282,11 +1284,8 @@ void Rfic_EnterMeshMode(U8 flagTx)
     Rfic_WriteWord(0x5D, (MESH_FRAME_BYTES_RF - 1) << 8);
 
     Rfic_WriteWord(0x59, REG_59 | 0x4000);        /* 清FIFO */
-    if (flagTx == 0)
-    {
-        Rfic_WriteWord(0x59, REG_59 | 0x1000);    /* 使能FSK接收 */
-        Rfic_WriteWord(0x3F, 0x2000);
-    }
+    Rfic_WriteWord(0x59, REG_59 | 0x1000);        /* 使能FSK接收 */
+    Rfic_WriteWord(0x3F, 0x2000);
 }
 
 /****************************************************************************
