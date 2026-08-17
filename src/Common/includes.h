@@ -41,6 +41,7 @@
 #include "AppSearch.h"
 #include "AppStopWatch.h"
 #include "AppTask.h"
+#include "MeshProto.h"
 #include "AppWeather.h"
 #include "Battery.h"
 #include "DualStandby.h"

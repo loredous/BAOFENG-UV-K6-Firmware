@@ -125,6 +125,7 @@ OBJS += src/App/AppScan.o
 OBJS += src/App/AppScanQT.o
 OBJS += src/App/AppSearch.o
 OBJS += src/App/AppStopWatch.o
+OBJS += src/App/MeshProto.o
 OBJS += src/App/AppTask.o
 OBJS += src/App/AppWeather.o
 OBJS += src/App/Battery.o
