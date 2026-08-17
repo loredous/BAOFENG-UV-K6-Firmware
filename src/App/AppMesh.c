@@ -11,6 +11,7 @@ extern void Mesh_EnterMode(void)
         return;
     }
     DualStandbyWorkOFF();
+    meshDat.popupTime = 0;      /* 防御性清理: 避免残留的主界面弹窗计时在此后异常触发 */
     g_sysRunPara.sysRunMode = MODE_MESH;
     meshDat.uiScreen = MESHUI_INBOX;
     meshDat.cursor = 0;
@@ -20,6 +21,7 @@ extern void Mesh_EnterMode(void)
 
 extern void Mesh_ExitMode(void)
 {
+    meshDat.popupTime = 0;      /* 避免遗留的SENT弹窗计时误触主界面弹窗关闭键 */
     g_sysRunPara.sysRunMode = MODE_MAIN;
     DisplayHomePage();
 }
@@ -375,7 +377,7 @@ static void Mesh_NotifyUi(void)
         DisplayMeshPopup();
         meshDat.popupTime = 5000;
     }
-    LCD_UpdateStateBar();       /* 刷新未读角标 */
+    DisplayStateBar();          /* 重新绘制并推送状态栏, 刷新未读角标 */
 }
 
 static void Mesh_HandleRxFrame(U8 *raw)
