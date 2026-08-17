@@ -1,5 +1,9 @@
 #include "includes.h"
 
+/* 阅读界面: 标题行 + 3行正文, 行距12像素 (见DisplayMeshRead()内的几何说明) */
+#define MESHREAD_Y0   12
+#define MESHREAD_DY   12
+
 extern void DisplayMeshInbox(void)
 {
     U8 row, idx, y, n, csLen;
@@ -61,15 +65,18 @@ extern void DisplayMeshRead(void)
         memcpy(&line[csLen + 5], m->relayCs, csLen);
         line[csLen + 5 + csLen] = 0;
     }
-    LCD_DisplayText(17, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
+    LCD_DisplayText(MESHREAD_Y0, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
 
-    /* 正文按20字符宽换行, 最多两行余下截断 */
-    for (i = 0; i < 2 && i * 20 < m->len; i++)
+    /* 正文按20字符宽换行, 3行×20 >= 48字符正文全部可见。
+       工作区是第1~7页(y=8..63)共56行, 4行12像素正好排下: 首行y=12,
+       末行y=48时最后一个像素落在y=59。y再大(如56)会让SC5260_DisplayArea()
+       的第二次半页写落到gLcdBuffer[8], 越界。 */
+    for (i = 0; i < 3 && i * 20 < m->len; i++)
     {
         n = (U8)((m->len - i * 20) > 20 ? 20 : (m->len - i * 20));
         memcpy(line, &m->text[i * 20], n);
         line[n] = 0;
-        y = 30 + i * 13;
+        y = (U8)(MESHREAD_Y0 + (i + 1) * MESHREAD_DY);
         LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
     }
     LCD_UpdateWorkAre();

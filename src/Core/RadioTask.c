@@ -361,7 +361,10 @@ extern void RF_TxTask(void)
            Rfic_SetPA(0);
            Rfic_RxTxOnOffSetup(RFIC_IDLE);
            ResetTimeKeyLockAndPowerSave();
-           DisplayHomePage();
+           if(g_sysRunPara.sysRunMode != MODE_MESH)
+           {//网格模式下主界面不是当前画面, 重绘会覆盖SENT提示/收件箱
+               DisplayHomePage();
+           }
            RF_PowerSet(g_ChannelVfoInfo.BandFlag,PWR_OFF);
            g_rfTxState = TX_READY;
            g_rfState = RF_RX;

@@ -4,7 +4,8 @@
 #define MESH_INBOX_SIZE   10
 
 #define MESH_ENABLED()    (g_radioInform.meshCfg & 0x01)
-#define MESH_VFOSEL()     ((g_radioInform.meshCfg >> 1) & 0x03)
+/* 0=ACTIVE, 1=A, 2=B; 3是非法值(旧码本/CPS写入), 归一到ACTIVE */
+#define MESH_VFOSEL()     (((((g_radioInform.meshCfg) >> 1) & 0x03) > 2) ? 0 : (((g_radioInform.meshCfg) >> 1) & 0x03))
 #define MESH_TTL()        ((g_radioInform.meshCfg >> 3) & 0x07)
 
 enum { MESH_IDLE = 0, MESH_ARMED };
@@ -54,6 +55,8 @@ extern void KeyProcess_Mesh(U8 keyEvent);
 extern void KeyProcess_MeshCompose(U8 keyEvent);   /* Task 9 fills in */
 extern void Mesh_ComposeStart(void);               /* Task 9 fills in */
 extern void MeshTask(void);
-extern U8   Mesh_SendText(const U8 *text, U8 len);   /* Task 7 fills in */
+/* Returns MESH_TX_OK / MESH_TX_BUSY (channel busy, retry) /
+   MESH_TX_REFUSED (mesh off, no callsign, empty text, band/txForbid) */
+extern U8   Mesh_SendText(const U8 *text, U8 len);
 
 #endif

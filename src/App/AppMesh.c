@@ -172,16 +172,21 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
                 BeepOut(BEEP_ERROR);
                 break;
             }
-            if (Mesh_SendText(meshDat.composeBuf, meshDat.composeLen))
+            switch (Mesh_SendText(meshDat.composeBuf, meshDat.composeLen))
             {
-                DisplayMeshResult("SENT");
-                meshDat.uiScreen = MESHUI_INBOX;
-                meshDat.popupTime = 1000;       /* 短暂显示SENT后由MeshTask刷回 */
-            }
-            else
-            {
-                DisplayMeshResult("BUSY");
-                BeepOut(BEEP_ERROR);            /* 停留在编辑器, 可重试 */
+                case MESH_TX_OK:
+                    DisplayMeshResult("SENT");
+                    meshDat.uiScreen = MESHUI_INBOX;
+                    meshDat.popupTime = 1000;   /* 短暂显示SENT后由MeshTask刷回 */
+                    break;
+                case MESH_TX_REFUSED:           /* 频段禁发/txForbid: 重试无用 */
+                    DisplayMeshResult("TX DISABLED");
+                    BeepOut(BEEP_ERROR);        /* 停留在编辑器 */
+                    break;
+                default:                        /* MESH_TX_BUSY: 信道忙, 可重试 */
+                    DisplayMeshResult("BUSY");
+                    BeepOut(BEEP_ERROR);        /* 停留在编辑器 */
+                    break;
             }
             break;
         case KEYID_EXIT:
@@ -379,9 +384,13 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
 {
     STR_MESH_FRAME f;
 
+    if (!MESH_ENABLED() || text == 0 || len == 0)
+    {
+        return MESH_TX_REFUSED;                   /* 功能关闭或无正文: 不可重试 */
+    }
     if (!MeshProto_CallsignValid(g_radioInform.meshCallsign))
     {
-        return 0;                                 /* 呼号未设置 */
+        return MESH_TX_REFUSED;                   /* 呼号未设置: 不可重试 */
     }
     memset(&f, 0, sizeof(f));
     f.ttl = MESH_TTL();
@@ -392,9 +401,7 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     f.len = (len > MESH_TEXT_MAX) ? MESH_TEXT_MAX : len;
     memcpy(f.text, text, f.len);
     MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* 勿中继自己的回声 */
-    /* 接口约定U8 Mesh_SendText()返回1/0(成功/失败): BUSY与REFUSED对UI而言
-       都是"未发送", 差异化重试逻辑留给Task 9的选用 */
-    return (Mesh_TxFrame(&f) == MESH_TX_OK) ? 1 : 0;
+    return Mesh_TxFrame(&f);                      /* MESH_TX_OK/BUSY/REFUSED原样上报 */
 }
 
 static void Mesh_NotifyUi(void)
@@ -456,7 +463,10 @@ extern void MeshTask(void)
     if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MESH)
     {
         meshDat.popupTime = 0;
-        DisplayMeshInbox();
+        if (meshDat.uiScreen == MESHUI_INBOX)
+        {//期间用户可能已经进了别的网格画面, 不要抢画
+            DisplayMeshInbox();
+        }
     }
 
     /* Task 10: 主界面弹窗超时(5s)后自动关闭, 与上面的MODE_MESH钩子按模式互斥 */

@@ -326,9 +326,13 @@ extern void Menu_GetSubItemPara(U8 menuIndex)
             g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 3) & 0x07;
             break;
         case S_MESHVFO:
+        {
+            U8 sel = (g_radioInform.meshCfg >> 1) & 0x03;
+            if (sel > 2) sel = 0;                            /* 3 is not a valid MESH VFO */
             g_menuInfo.subMaxItem = 3;
-            g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 1) & 0x03;
+            g_menuInfo.selectedItem = sel;
             break;
+        }
         case S_MESHCS:
             g_menuInfo.inputMode = MENU_ONE_CHAR;
             g_inputbuf.maxLen = 6;
@@ -1391,15 +1395,16 @@ extern void Menu_SaveSelectItem(U8 menuIndex)
             break;
         case S_MESHCS:
         {
-            U8 n, c;
+            U8 n, c, k;
             memset(g_radioInform.meshCallsign, ' ', 6);
-            for (n = 0; n < g_inputbuf.len && n < 6; n++)
+            k = 0;
+            for (n = 0; n < g_inputbuf.len && k < 6; n++)
             {
                 c = g_inputbuf.buf[n];
                 if (c >= 'a' && c <= 'z') c -= 32;           /* force uppercase */
                 if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
-                {
-                    g_radioInform.meshCallsign[n] = c;
+                {                                            /* drop rejected chars, keep the rest packed */
+                    g_radioInform.meshCallsign[k++] = c;
                 }
             }
             break;
