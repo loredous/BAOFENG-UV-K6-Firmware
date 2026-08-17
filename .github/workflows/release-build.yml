@@ -1,0 +1,53 @@
+name: Build firmware for release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TOOLCHAIN_VERSION: 15.2.rel1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Cache Arm GNU Toolchain
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: toolchain
+          key: arm-gnu-toolchain-${{ env.TOOLCHAIN_VERSION }}-x86_64-arm-none-eabi
+
+      - name: Download Arm GNU Toolchain
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL -o toolchain.tar.xz \
+            "https://developer.arm.com/-/media/Files/downloads/gnu/${TOOLCHAIN_VERSION}/binrel/arm-gnu-toolchain-${TOOLCHAIN_VERSION}-x86_64-arm-none-eabi.tar.xz"
+          mkdir -p toolchain
+          tar xJf toolchain.tar.xz -C toolchain --strip-components=1
+
+      - name: Build firmware
+        run: |
+          export PATH="$GITHUB_WORKSPACE/toolchain/bin:$PATH"
+          arm-none-eabi-gcc --version
+          make
+
+      - name: Rename build outputs
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          cp bf_uvk6.bin "bf_uvk6-${tag}.bin"
+          cp bf_uvk6.hex "bf_uvk6-${tag}.hex"
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" \
+            "bf_uvk6-${GITHUB_REF_NAME}.bin" \
+            "bf_uvk6-${GITHUB_REF_NAME}.hex" \
+            --clobber

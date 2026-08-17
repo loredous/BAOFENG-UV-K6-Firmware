@@ -22,20 +22,37 @@ Currently supported:
 
 | Command | Description |
 |---|---|
-| `$F\r\n` | Query the current VFO receive frequency, in whole Hz |
-| `$F<freq>\r\n` | Set the current VFO receive frequency, in whole Hz (e.g. `$F145090000\r\n` for 145.090000 MHz) |
+| `$F\r\n` | Query the active VFO's receive frequency, in whole Hz |
+| `$F<freq>\r\n` | Set the active VFO's receive frequency, in whole Hz (e.g. `$F145090000\r\n` for 145.090000 MHz) |
+| `$FA\r\n` / `$FB\r\n` | Query VFO A's / B's receive frequency, regardless of which side is active |
+| `$FA<freq>\r\n` / `$FB<freq>\r\n` | Set VFO A's / B's receive frequency, without changing which side is active |
+| `$P\r\n` | Query the active VFO's TX power: `0` = HIGH, `1` = LOW |
+| `$P<0\|1>\r\n` | Set the active VFO's TX power |
+| `$PA\r\n` / `$PB\r\n` | Query VFO A's / B's TX power |
+| `$PA<0\|1>\r\n` / `$PB<0\|1>\r\n` | Set VFO A's / B's TX power |
+| `$V\r\n` | Query the active VFO, `A` or `B` |
+| `$VA\r\n` / `$VB\r\n` | Switch the active VFO to A / B |
 
 Notes:
-- No space is allowed between the command letter and its argument.
-- Frequency-set only works while the active side is in **VFO mode** — channel mode returns `ERR\r\n`.
+- No space is allowed between the command letter, the optional `A`/`B` side selector, and any argument.
+- `F` and `P` default to the active VFO when no `A`/`B` side selector is given.
+- Frequency-set only works while the target side is in **VFO mode** — channel mode returns `ERR\r\n`.
 - Successful commands reply `OK\r\n` (or the requested value for queries); failures reply `ERR\r\n`.
 - Because `PTT_GetKeyVal()` shares PA10 with USART1_RX, PTT behavior can be affected while a CAT/programming cable is connected.
 
 A small CLI client for this protocol is included at [`tools/baocat.py`](tools/baocat.py) (stdlib-only, no `pyserial` required):
 
 ```bash
-python3 tools/baocat.py -f              # read the active VFO frequency
-python3 tools/baocat.py -f 145.090      # set it (MHz, kHz-shorthand, or whole Hz all accepted)
+python3 tools/baocat.py -f                    # read the active VFO frequency
+python3 tools/baocat.py -f 145.090            # set it (MHz, kHz-shorthand, or whole Hz all accepted)
+python3 tools/baocat.py -f 145.090 --side B   # set VFO B's frequency without switching to it
+
+python3 tools/baocat.py -x                    # read the active VFO's TX power
+python3 tools/baocat.py -x LOW                # set it (HIGH or LOW)
+python3 tools/baocat.py -x HIGH --side A      # set VFO A's TX power
+
+python3 tools/baocat.py -a                    # read the active VFO (A or B)
+python3 tools/baocat.py -a B                  # switch the active VFO to B
 ```
 
 ### English-Translated Bootloader (`BFK6_Bootloader_en.exe`)
