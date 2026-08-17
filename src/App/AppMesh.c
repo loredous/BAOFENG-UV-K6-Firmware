@@ -55,6 +55,14 @@ static U8 MeshRxAllowed(void)
     {
         return 0;
     }
+    if (g_rfRxState == RX_READY)
+    {
+        /* RX_READY means RF_RxTask() hasn't run Rfic_ConfigRxMode() for the
+           current pass yet (e.g. immediately after a TX_STOP->RF_RX flip);
+           arming now would leave meshDat.state==MESH_ARMED without the RFIC
+           actually reconfigured for RX -> armed-but-deaf. Wait one more pass. */
+        return 0;
+    }
     sel = MESH_VFOSEL();
     if (sel != 0 && g_CurrentVfo != &g_ChannelVfoInfo.chVfoInfo[MeshSideIndex(sel)])
     {
@@ -97,6 +105,8 @@ static U8 MeshChannelBusy(void)
     return Rfic_GetSQLinkState() ? 1 : 0;
 }
 
+/* 返回值: MESH_TX_OK / MESH_TX_BUSY(可恢复,信道忙) / MESH_TX_REFUSED(持久性拒发,
+   频段禁发/txForbid,不应重试) —— 调用方必须区分对待 */
 static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
 {
     U8  bytes[MESH_FRAME_BYTES];
@@ -105,7 +115,7 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
 
     if (MeshChannelBusy())
     {
-        return 0;
+        return MESH_TX_BUSY;
     }
 
     MeshProto_Build(bytes, f);
@@ -118,11 +128,13 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     }
 
     DualStandbyWorkOFF();
+    meshDat.txInProgress = 1;     /* 抑制RF_TxTask() TX_READY分支的ANI/呼号音突发 */
     Radio_EnterTxMode();                          /* 含发射频率合法性检查 */
     if (g_rfState != RF_TX)
     {
+        meshDat.txInProgress = 0;
         RxReset();
-        return 0;                                 /* 发射被禁止(频段/txForbid) */
+        return MESH_TX_REFUSED;                   /* 发射被禁止(频段/txForbid), 不重试 */
     }
 
     /* Radio_EnterTxMode()仅同步设置g_rfState/置位g_rfTxState=TX_READY;
@@ -148,20 +160,25 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     Rfic_RxTxOnOffSetup(RFIC_IDLE);
     RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
     g_rfTxState = TX_STOP;
+    meshDat.txInProgress = 0;
     RxReset();
-    return 1;
+    return MESH_TX_OK;
 }
 
 static void Mesh_TryRelay(void)
 {
-    if (Mesh_TxFrame(&meshDat.relayFrame))
+    U8 result = Mesh_TxFrame(&meshDat.relayFrame);
+
+    if (result == MESH_TX_BUSY)
     {
-        meshDat.pendingRelay = 0;
+        /* 信道忙: 可恢复, 重新退避 */
+        meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);
     }
     else
     {
-        /* 信道忙: 重新退避 */
-        meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);
+        /* OK或REFUSED均不再重试: REFUSED是持久性的(频段/txForbid),
+           无限重试只会导致WaitPttRelease()反复触发蜂鸣 */
+        meshDat.pendingRelay = 0;
     }
 }
 
@@ -182,7 +199,9 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     f.len = (len > MESH_TEXT_MAX) ? MESH_TEXT_MAX : len;
     memcpy(f.text, text, f.len);
     MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* 勿中继自己的回声 */
-    return Mesh_TxFrame(&f);
+    /* 接口约定U8 Mesh_SendText()返回1/0(成功/失败): BUSY与REFUSED对UI而言
+       都是"未发送", 差异化重试逻辑留给Task 9的选用 */
+    return (Mesh_TxFrame(&f) == MESH_TX_OK) ? 1 : 0;
 }
 
 static void Mesh_NotifyUi(void) { }

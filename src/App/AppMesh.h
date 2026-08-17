@@ -10,6 +10,11 @@
 enum { MESH_IDLE = 0, MESH_ARMED };
 enum { MESHUI_INBOX = 0, MESHUI_READ, MESHUI_COMPOSE };
 
+/* Mesh_TxFrame() outcome: BUSY is recoverable (retry after backoff),
+   REFUSED is persistent (txForbid/out-of-band/band disabled) and must
+   not be retried. */
+enum { MESH_TX_BUSY = 0, MESH_TX_OK = 1, MESH_TX_REFUSED = 2 };
+
 typedef struct
 {
     U8  origCs[6];
@@ -28,6 +33,7 @@ typedef struct
     U8  inboxCnt;
     U8  msgIdCtr;
     U8  pendingRelay;
+    U8  txInProgress;   /* 1 while Mesh_TxFrame() is keyed: suppresses ANI/PTT-ID tone burst */
     STR_MESH_FRAME relayFrame;
     U16 backoffTime;    /* ms, decremented in SysTickHandler */
     U16 popupTime;      /* ms, decremented in SysTickHandler */

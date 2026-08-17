@@ -316,7 +316,7 @@ extern void RF_TxTask(void)
             
             g_sysRunPara.rfTxFlag.totTime = g_radioInform.totLevel*150;
             g_rfTxState = WAIT_PTT_RELEASE;
-            if(SetAlarmCode() == FALSE)
+            if(SetAlarmCode() == FALSE && !meshDat.txInProgress)
             {
                 if(g_sysRunPara.txDtmfCode.codeLen)
                 {
