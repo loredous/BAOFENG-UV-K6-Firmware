@@ -1,6 +1,6 @@
 #include "includes.h"
 
-//CAT命令帧起始字符，与CPS握手字符串"PROGRAMBF-K6PROU"不冲突
+// CAT command frame start character; does not collide with the CPS handshake string "PROGRAMBF-K6PROU"
 #define CAT_SYNC_CHAR   '$'
 #define CAT_BUF_LEN     16
 
@@ -10,10 +10,11 @@ static U8 catCollecting;
 static U8 catLineReady;
 
 /*********************************************************************
-* 函 数 名: CatUartRxByte
-* 功能描述: 在USART1中断中逐字节收集CAT命令行，不属于CAT帧的字节交回CPS处理
-* 输入参数：rxData:串口接收到的数据
-* 返　　回: TRUE 表示该字节已被CAT协议消费，FALSE 表示交给CPS握手检测
+* Function: CatUartRxByte
+* Description: Collects a CAT command line byte-by-byte from the USART1 interrupt;
+*              bytes that are not part of a CAT frame are handed back to the CPS handler
+* Params: rxData: byte received on the serial port
+* Returns: TRUE if the byte was consumed by the CAT protocol, FALSE to hand it to the CPS handshake detector
 ***********************************************************************/
 extern Boolean CatUartRxByte(U8 rxData)
 {
@@ -44,7 +45,7 @@ extern Boolean CatUartRxByte(U8 rxData)
         catRxBuf[catRxLen++] = rxData;
     }
     else
-    {//行过长，丢弃
+    {// line too long, discard
         catCollecting = 0;
     }
 
@@ -98,30 +99,45 @@ static void CatFormatU32(U32 val, U8 *dest)
     dest[j] = 0;
 }
 
-static void CatHandleGetFreq(void)
+// Reads 'A'/'B' as a VFO side selector into *side; returns TRUE and advances nothing itself
+// (caller advances the line pointer) if c was a valid selector, FALSE otherwise.
+static Boolean CatParseSide(U8 c, U8 *side)
+{
+    if(c == 'A')
+    {
+        *side = 0;
+        return TRUE;
+    }
+    if(c == 'B')
+    {
+        *side = 1;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void CatSendFreq(U8 side)
 {
     U8 str[12];
 
-    //读取当前显示侧(switchAB)的频率，而非g_CurrentVfo——
-    //双守候(dual-watch)会周期性地将g_CurrentVfo指向另一侧，
-    //导致查询结果与CatHandleSetFreq写入的一侧不一致
-    //内部以10Hz为单位存储，CAT协议以Hz为单位交互
-    CatFormatU32(g_ChannelVfoInfo.chVfoInfo[g_ChannelVfoInfo.switchAB].freqRx.frequency * 10, str);
+    // Read the requested side directly out of chVfoInfo[] rather than through g_CurrentVfo --
+    // dual-watch can repoint g_CurrentVfo to the other side between commands, which would
+    // otherwise desync get from the side that set() just wrote.
+    // Frequencies are stored internally in 10Hz units; the CAT protocol trades in whole Hz.
+    CatFormatU32(g_ChannelVfoInfo.chVfoInfo[side].freqRx.frequency * 10, str);
     CatSendStr(str);
     CatSendStr((U8 *)"\r\n");
 }
 
-static void CatHandleSetFreq(U8 *arg)
+static void CatSetFreq(U8 side, U32 freq10Hz)
 {
-    U32 freq10Hz;
+    U8 origSide;
 
-    if(g_ChannelVfoInfo.chVfoInfo[g_ChannelVfoInfo.switchAB].chVfoMode != VFO_MODE)
+    if(g_ChannelVfoInfo.chVfoInfo[side].chVfoMode != VFO_MODE)
     {
         CatSendStr((U8 *)"ERR\r\n");
         return;
     }
-
-    freq10Hz = CatParseU32(arg) / 10;
 
     if(!CheckFreqInRange(freq10Hz))
     {
@@ -130,29 +146,137 @@ static void CatHandleSetFreq(U8 *arg)
     }
 
     DualStandbyWorkOFF();
-    Radio_ReverseOff();
 
-    g_ChannelVfoInfo.chVfoInfo[g_ChannelVfoInfo.switchAB].freqRx.frequency = freq10Hz;
+    // CalculateVfoTxFreq()/VfoFreqSave()/Radio_ReverseOff() all operate implicitly on
+    // g_ChannelVfoInfo.switchAB, so setting a non-active side temporarily points switchAB
+    // at it for these calls, then restores it -- the active side never visibly changes.
+    origSide = g_ChannelVfoInfo.switchAB;
+    g_ChannelVfoInfo.switchAB = side;
+
+    Radio_ReverseOff();
+    g_ChannelVfoInfo.chVfoInfo[side].freqRx.frequency = freq10Hz;
     CalculateVfoTxFreq();
     VfoFreqSave();
+
+    g_ChannelVfoInfo.switchAB = origSide;
+
     RxReset();
     DisplayRadioHome();
 
     CatSendStr((U8 *)"OK\r\n");
 }
 
+static void CatSendPower(U8 side)
+{
+    U8 str[2];
+
+    str[0] = (g_ChannelVfoInfo.chVfoInfo[side].txPower == 0) ? '0' : '1';
+    str[1] = 0;
+    CatSendStr(str);
+    CatSendStr((U8 *)"\r\n");
+}
+
+static void CatSetPower(U8 side, U8 value)
+{
+    if(value > 1)
+    {
+        CatSendStr((U8 *)"ERR\r\n");
+        return;
+    }
+
+    DualStandbyWorkOFF();
+
+    g_ChannelVfoInfo.chVfoInfo[side].txPower = value;
+
+    // Per-channel/VFO settings must land in both the decoded copy above and the matching
+    // raw flash record, low nibble preserved -- same pattern as the S_TXPR menu handler.
+    if(g_ChannelVfoInfo.chVfoInfo[side].chVfoMode == CHAN_MODE)
+    {
+        g_ChannelVfoInfo.channelInfo[side].txPower = (g_ChannelVfoInfo.channelInfo[side].txPower & 0x0f) | value;
+        Flash_SaveChannelData(g_ChannelVfoInfo.channelNum[side], (U8 *)&g_ChannelVfoInfo.channelInfo[side].rxFreq, g_ChannelVfoInfo.chVfoInfo[side].channelName);
+    }
+    else
+    {
+        g_ChannelVfoInfo.vfoInfo[side].txPower = (g_ChannelVfoInfo.vfoInfo[side].txPower & 0x0f) | value;
+        Flash_SaveVfoData(side);
+    }
+
+    RxReset();
+    DisplayRadioHome();
+
+    CatSendStr((U8 *)"OK\r\n");
+}
+
+static void CatSendActiveVfo(void)
+{
+    CatSendStr(g_ChannelVfoInfo.switchAB == 0 ? (U8 *)"A\r\n" : (U8 *)"B\r\n");
+}
+
+static void CatSetActiveVfo(U8 side)
+{
+    if(g_ChannelVfoInfo.switchAB != side)
+    {
+        Radio_SwitchAOrB();
+    }
+    CatSendStr((U8 *)"OK\r\n");
+}
+
 static void CatProcessLine(U8 *line)
 {
+    U8 *arg;
+    U8 side;
+
     switch(line[0])
     {
         case 'F':
-            if(line[1] == 0)
+            arg = &line[1];
+            side = g_ChannelVfoInfo.switchAB;
+            if(CatParseSide(arg[0], &side))
             {
-                CatHandleGetFreq();
+                arg++;
+            }
+            if(arg[0] == 0)
+            {
+                CatSendFreq(side);
             }
             else
             {
-                CatHandleSetFreq(&line[1]);
+                CatSetFreq(side, CatParseU32(arg) / 10);
+            }
+            break;
+        case 'P':
+            arg = &line[1];
+            side = g_ChannelVfoInfo.switchAB;
+            if(CatParseSide(arg[0], &side))
+            {
+                arg++;
+            }
+            if(arg[0] == 0)
+            {
+                CatSendPower(side);
+            }
+            else if((arg[0] == '0' || arg[0] == '1') && arg[1] == 0)
+            {
+                CatSetPower(side, arg[0] - '0');
+            }
+            else
+            {
+                CatSendStr((U8 *)"ERR\r\n");
+            }
+            break;
+        case 'V':
+            arg = &line[1];
+            if(arg[0] == 0)
+            {
+                CatSendActiveVfo();
+            }
+            else if((arg[0] == 'A' || arg[0] == 'B') && arg[1] == 0)
+            {
+                CatSetActiveVfo(arg[0] == 'A' ? 0 : 1);
+            }
+            else
+            {
+                CatSendStr((U8 *)"ERR\r\n");
             }
             break;
         default:
@@ -162,8 +286,9 @@ static void CatProcessLine(U8 *line)
 }
 
 /*********************************************************************
-* 函 数 名: CatControlTask
-* 功能描述: 由App_10msTask轮询，处理已收齐的CAT命令行，不在中断中执行
+* Function: CatControlTask
+* Description: Polled from App_10msTask; processes a fully-received CAT command line,
+*              never runs in interrupt context
 ***********************************************************************/
 extern void CatControlTask(void)
 {

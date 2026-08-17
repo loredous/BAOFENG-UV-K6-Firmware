@@ -81,7 +81,7 @@ extern void CheckProgromMode(U8 rxData)
     {
         if(!progrom.enterMode)
         {
-            //CAT命令帧（以'$'开头）优先于CPS握手检测处理
+            // CAT command frames (starting with '$') are handled ahead of the CPS handshake detection
             if(CatUartRxByte(rxData) == TRUE)
             {
                 rxPreData = 0;

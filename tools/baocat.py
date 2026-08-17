@@ -11,10 +11,16 @@ CheckProgromMode() (src/CPS/ProgromFlash.c), so CAT and CPS can share the
 same cable without conflict.
 
 Currently supported commands (mirrors CatControl.c exactly):
-  F         Get the active VFO's receive frequency, in Hz.
-  F<freq>   Set the active VFO's receive frequency, in Hz. Only works while
-            the active side is in VFO mode (not channel mode); the radio
-            replies "ERR" otherwise.
+  F[A|B]         Get the given VFO's (or the active VFO's, if omitted) receive
+                 frequency, in Hz.
+  F[A|B]<freq>   Set the given VFO's (or the active VFO's) receive frequency,
+                 in Hz. Only works while that side is in VFO mode (not channel
+                 mode); the radio replies "ERR" otherwise.
+  P[A|B]         Get the given VFO's (or the active VFO's) TX power: 0 = HIGH,
+                 1 = LOW.
+  P[A|B]<0|1>    Set the given VFO's (or the active VFO's) TX power.
+  V              Get the active VFO, "A" or "B".
+  VA / VB        Set the active VFO.
 
 Usage:
   # Read the current frequency:
@@ -26,6 +32,19 @@ Usage:
   python3 tools/baocat.py -f 145090000    # Hz
   python3 tools/baocat.py -f 145.09       # MHz
   python3 tools/baocat.py -f 145090       # kHz shorthand -> 145.090 MHz
+
+  # Read/set VFO B's frequency without touching the active VFO:
+  python3 tools/baocat.py -f --side B
+  python3 tools/baocat.py -f 145.500 --side B
+
+  # Read/set TX power (also affected by --side):
+  python3 tools/baocat.py -x
+  python3 tools/baocat.py -x LOW
+  python3 tools/baocat.py -x HIGH --side A
+
+  # Read/switch the active VFO:
+  python3 tools/baocat.py -a
+  python3 tools/baocat.py -a B
 
   # Different cable / non-default port:
   python3 tools/baocat.py -p /dev/ttyUSB0 -f
@@ -125,23 +144,66 @@ def parse_freq_arg(raw):
     return value * 1000 if value < 1_000_000 else value
 
 
-def cmd_get_freq(fd, timeout):
-    resp = send_command(fd, "$F\r\n", timeout)
+def cmd_get_freq(fd, side, timeout):
+    resp = send_command(fd, f"$F{side or ''}\r\n", timeout)
     if not resp.isdigit():
         sys.exit(f"error: unexpected response from radio: {resp!r}")
     hz = int(resp)
     print(f"{hz} Hz ({hz / 1_000_000:.6f} MHz)")
 
 
-def cmd_set_freq(fd, freq_arg, timeout):
+def cmd_set_freq(fd, side, freq_arg, timeout):
     hz = parse_freq_arg(freq_arg)
-    resp = send_command(fd, f"$F{hz}\r\n", timeout)
+    resp = send_command(fd, f"$F{side or ''}{hz}\r\n", timeout)
     if resp != "OK":
         sys.exit(
             f"error: radio replied {resp!r} "
-            "(is the active VFO in VFO mode, not channel mode?)"
+            "(is the target VFO in VFO mode, not channel mode?)"
         )
     print(f"OK - set to {hz} Hz ({hz / 1_000_000:.6f} MHz)")
+
+
+POWER_NAME_TO_CODE = {"HIGH": "0", "LOW": "1"}
+POWER_CODE_TO_NAME = {"0": "HIGH", "1": "LOW"}
+
+
+def parse_power_arg(raw):
+    name = raw.strip().upper()
+    if name not in POWER_NAME_TO_CODE:
+        sys.exit(f"error: power must be HIGH or LOW, got {raw!r}")
+    return POWER_NAME_TO_CODE[name]
+
+
+def cmd_get_power(fd, side, timeout):
+    resp = send_command(fd, f"$P{side or ''}\r\n", timeout)
+    if resp not in POWER_CODE_TO_NAME:
+        sys.exit(f"error: unexpected response from radio: {resp!r}")
+    print(POWER_CODE_TO_NAME[resp])
+
+
+def cmd_set_power(fd, side, power_arg, timeout):
+    code = parse_power_arg(power_arg)
+    resp = send_command(fd, f"$P{side or ''}{code}\r\n", timeout)
+    if resp != "OK":
+        sys.exit(f"error: radio replied {resp!r}")
+    print(f"OK - set to {POWER_CODE_TO_NAME[code]}")
+
+
+def cmd_get_active_vfo(fd, timeout):
+    resp = send_command(fd, "$V\r\n", timeout)
+    if resp not in ("A", "B"):
+        sys.exit(f"error: unexpected response from radio: {resp!r}")
+    print(resp)
+
+
+def cmd_set_active_vfo(fd, vfo_arg, timeout):
+    vfo = vfo_arg.strip().upper()
+    if vfo not in ("A", "B"):
+        sys.exit(f"error: active VFO must be A or B, got {vfo_arg!r}")
+    resp = send_command(fd, f"$V{vfo}\r\n", timeout)
+    if resp != "OK":
+        sys.exit(f"error: radio replied {resp!r}")
+    print(f"OK - active VFO is now {vfo}")
 
 
 def main():
@@ -162,19 +224,42 @@ def main():
     )
     parser.add_argument(
         "-f", "--freq", nargs="?", const=QUERY, default=None, metavar="FREQ",
-        help="get the active VFO frequency (no value), or set it (Hz, MHz decimal, or kHz shorthand)",
+        help="get the frequency (no value), or set it (Hz, MHz decimal, or kHz shorthand)",
+    )
+    parser.add_argument(
+        "-x", "--power", nargs="?", const=QUERY, default=None, metavar="HIGH|LOW",
+        help="get the TX power (no value), or set it to HIGH or LOW",
+    )
+    parser.add_argument(
+        "-a", "--vfo", nargs="?", const=QUERY, default=None, metavar="A|B",
+        help="get the active VFO (no value), or switch to A or B",
+    )
+    parser.add_argument(
+        "--side", choices=("A", "B"), default=None,
+        help="VFO to target for -f/--freq and -x/--power (default: the active VFO)",
     )
     args = parser.parse_args()
 
-    if args.freq is None:
-        parser.error("nothing to do -- pass -f to get or set the VFO frequency")
+    if args.freq is None and args.power is None and args.vfo is None:
+        parser.error("nothing to do -- pass -f, -x, or -a")
 
     fd = open_serial(args.port, args.baud)
     try:
-        if args.freq is QUERY:
-            cmd_get_freq(fd, args.timeout)
-        else:
-            cmd_set_freq(fd, args.freq, args.timeout)
+        if args.freq is not None:
+            if args.freq is QUERY:
+                cmd_get_freq(fd, args.side, args.timeout)
+            else:
+                cmd_set_freq(fd, args.side, args.freq, args.timeout)
+        if args.power is not None:
+            if args.power is QUERY:
+                cmd_get_power(fd, args.side, args.timeout)
+            else:
+                cmd_set_power(fd, args.side, args.power, args.timeout)
+        if args.vfo is not None:
+            if args.vfo is QUERY:
+                cmd_get_active_vfo(fd, args.timeout)
+            else:
+                cmd_set_active_vfo(fd, args.vfo, args.timeout)
     finally:
         os.close(fd)
 
