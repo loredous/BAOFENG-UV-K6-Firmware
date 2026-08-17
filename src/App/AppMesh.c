@@ -96,7 +96,7 @@ static const char * const tapTable[10] =
 };
 static const char tapPunct[] = ".,?!/-+";
 
-#define COMPOSE_TAP_MS  800
+#define COMPOSE_TAP_MS  2000
 #define MESH_RELAY_DEADLINE_MS  3000    /* 中继排队后的最长存活时间 */
 
 extern void Mesh_ComposeStart(void)
@@ -199,10 +199,11 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
     }
 }
 
-/* chVfoInfo索引: 依据PublType.h switchAB注释 0:B段 1:A段 —— 上机核对! */
+/* chVfoInfo索引: 实机验证 index0 = A段, index1 = B段。
+   注意 PublType.h 中 switchAB 的注释 "0:B段 1:A段" 与实际相反, 勿以其为准。 */
 static U8 MeshSideIndex(U8 vfoSel)
 {
-    return (vfoSel == 1) ? 1 : 0;   /* 1=A -> index1, 2=B -> index0 */
+    return (vfoSel == 1) ? 0 : 1;   /* 1=A -> index0, 2=B -> index1 (实机验证) */
 }
 
 /* MESH VFO生效索引: ACTIVE(0)跟随switchAB, A/B固定一侧。收发共用同一侧 */

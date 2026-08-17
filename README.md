@@ -73,7 +73,7 @@ The radio can send and relay short text messages to other radios over the FD6818
 **Screens and keys:**
 - **Inbox** (up to 10 messages, newest first, RAM only): `Up`/`Down` scroll, `Menu` opens the selected message, `*` starts a new message, `Exit` leaves the messenger.
 - **Read view:** the full 48-character message text (3 rows of 20) plus a "via `CALLSIGN`" line when it arrived through a relay. `Exit` returns to the inbox.
-- **Composer:** old-style multi-tap keypad text entry — `2`–`9` cycle letters, `0` = space, `*` cycles punctuation, `#` backspaces, `Menu` sends (shows `SENT`, `BUSY` if the channel wasn't clear — retry — or `TX DISABLED` if transmitting is refused on this band/frequency), `Exit` cancels.
+- **Composer:** old-style multi-tap keypad text entry — `2`–`9` cycle letters (pause 2 s, or press a different key, to advance to the next character — so `HELLO` is `44 33 555 <pause> 555 666`), `0` = space, `*` cycles punctuation, `#` backspaces, `Menu` sends (shows `SENT`, `BUSY` if the channel wasn't clear — retry — or `TX DISABLED` if transmitting is refused on this band/frequency), `Exit` cancels.
 
 **Legal notes (US Part 97):** narrowband FSK data is permitted on 2 m/70 cm amateur allocations at these bit rates, but it is not legal on FRS/GMRS/MURS — that's on the operator, same as voice. The on-air protocol is fully documented in the design spec above (§97.113(a)(4)). The FD6818 scrambler is forced off whenever the modem is in FSK mode. Every frame self-identifies with a callsign (§97.119): transmitting (originating or relaying) is refused with a `SET CALLSIGN` prompt until `MESH CALLSIGN` is set; receiving works with a blank callsign.
 

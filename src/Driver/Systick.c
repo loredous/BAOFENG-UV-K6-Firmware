@@ -4,6 +4,25 @@ extern void SysTickHandler(void)
 {
     g_msCont++;
     g_msFlag = TRUE;
+
+    /* Mesh软件定时器, 单位ms (须在1ms层级递减) */
+    if (meshDat.backoffTime != 0)
+    {
+        meshDat.backoffTime--;
+    }
+    if (meshDat.relayDeadline != 0)
+    {
+        meshDat.relayDeadline--;
+    }
+    if (meshDat.popupTime != 0)
+    {
+        meshDat.popupTime--;
+    }
+    if (meshDat.composeTapTime != 0)
+    {
+        meshDat.composeTapTime--;
+    }
+
     if(g_msCont >= 10)
     {
         g_msCont = 0;
@@ -82,23 +101,6 @@ extern void SysTickHandler(void)
             if(g_inputbuf.time)
             {
                 g_inputbuf.time--;
-            }
-
-            if (meshDat.backoffTime != 0)
-            {
-                meshDat.backoffTime--;
-            }
-            if (meshDat.relayDeadline != 0)
-            {
-                meshDat.relayDeadline--;
-            }
-            if (meshDat.popupTime != 0)
-            {
-                meshDat.popupTime--;
-            }
-            if (meshDat.composeTapTime != 0)
-            {
-                meshDat.composeTapTime--;
             }
 
             if(g_menuInfo.menuExitTime)
