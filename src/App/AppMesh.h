@@ -50,6 +50,8 @@ extern STR_MESH_MSG meshInbox[MESH_INBOX_SIZE];
 extern void Mesh_EnterMode(void);
 extern void Mesh_ExitMode(void);
 extern void KeyProcess_Mesh(U8 keyEvent);
+extern void KeyProcess_MeshCompose(U8 keyEvent);   /* Task 9 fills in */
+extern void Mesh_ComposeStart(void);               /* Task 9 fills in */
 extern void MeshTask(void);
 extern U8   Mesh_SendText(const U8 *text, U8 len);   /* Task 7 fills in */
 

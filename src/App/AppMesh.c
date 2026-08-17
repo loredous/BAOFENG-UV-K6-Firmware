@@ -26,12 +26,68 @@ extern void Mesh_ExitMode(void)
 
 extern void KeyProcess_Mesh(U8 keyEvent)
 {
-    /* Tasks 8/9 flesh this out */
-    if (keyEvent == KEYID_EXIT)
+    if (meshDat.uiScreen == MESHUI_COMPOSE)
     {
-        Mesh_ExitMode();
+        KeyProcess_MeshCompose(keyEvent);   /* Task 9 */
+        return;
+    }
+
+    switch (keyEvent)
+    {
+        case KEYID_UP:
+            if (meshDat.uiScreen == MESHUI_INBOX && meshDat.cursor > 0)
+            {
+                meshDat.cursor--;
+                DisplayMeshInbox();
+            }
+            break;
+        case KEYID_DOWN:
+            if (meshDat.uiScreen == MESHUI_INBOX && meshDat.cursor + 1 < meshDat.inboxCnt)
+            {
+                meshDat.cursor++;
+                DisplayMeshInbox();
+            }
+            break;
+        case KEYID_MENU:
+            if (meshDat.uiScreen == MESHUI_INBOX)
+            {
+                if (meshDat.inboxCnt != 0)
+                {
+                    if (meshInbox[meshDat.cursor].unread)
+                    {
+                        meshInbox[meshDat.cursor].unread = 0;
+                        if (meshDat.unreadCnt) meshDat.unreadCnt--;
+                    }
+                    meshDat.uiScreen = MESHUI_READ;
+                    DisplayMeshRead();
+                }
+            }
+            break;
+        case KEYID_STAR:                     /* * = 新建消息 */
+            if (meshDat.uiScreen == MESHUI_INBOX)
+            {
+                Mesh_ComposeStart();         /* Task 9 */
+            }
+            break;
+        case KEYID_EXIT:
+            if (meshDat.uiScreen == MESHUI_READ)
+            {
+                meshDat.uiScreen = MESHUI_INBOX;
+                DisplayMeshInbox();
+            }
+            else
+            {
+                Mesh_ExitMode();
+            }
+            break;
+        default:
+            break;
     }
 }
+
+/* Task 9 replaces both of these */
+extern void KeyProcess_MeshCompose(U8 keyEvent) { (void)keyEvent; }
+extern void Mesh_ComposeStart(void) { }
 
 /* chVfoInfo索引: 依据PublType.h switchAB注释 0:B段 1:A段 —— 上机核对! */
 static U8 MeshSideIndex(U8 vfoSel)
