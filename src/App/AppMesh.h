@@ -36,6 +36,7 @@ typedef struct
     U8  txInProgress;   /* 1 while Mesh_TxFrame() is keyed: suppresses ANI/PTT-ID tone burst */
     STR_MESH_FRAME relayFrame;
     U16 backoffTime;    /* ms, decremented in SysTickHandler */
+    U16 relayDeadline;  /* ms, decremented in SysTickHandler; pendingRelay is dropped at 0 */
     U16 popupTime;      /* ms, decremented in SysTickHandler */
     U8  composeLen;
     U8  composeBuf[48];

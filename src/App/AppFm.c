@@ -693,7 +693,7 @@ extern void KeyProcess_Fm(U8 keyEvent)
         case KEYID_SIDEKEY2:
         case KEYID_SIDEKEYL1:
             keyEvent = Sidekey_GetRemapEvent(keyEvent);
-            if(keyEvent == KEYID_PWRSW || keyEvent == KEYID_SCAN)
+            if(keyEvent == KEYID_PWRSW || keyEvent == KEYID_SCAN || keyEvent == KEYID_MESH)
             {
                 keyEvent = KEYID_NONE;
             }

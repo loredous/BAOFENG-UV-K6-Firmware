@@ -26,6 +26,12 @@ extern void ExitAllFunction(U8 flag)
         }
     }
 
+    if(g_sysRunPara.sysRunMode == MODE_MESH && meshDat.txInProgress == 0)
+    {//网格模式: PTT等抢占场景下退回主界面。txInProgress时说明本次调用来自
+     //Mesh_TxFrame()内部的Radio_EnterTxMode(), 此时不能拆除自己的模式
+        Mesh_ExitMode();
+    }
+
     if(g_sysRunPara.sysRunMode == MODE_MENU)
     {
         Menu_ExitMode();

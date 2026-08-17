@@ -10,12 +10,14 @@ extern void Mesh_EnterMode(void)
         BeepOut(BEEP_ERROR);
         return;
     }
+    ExitAllFunction(0);         /* 先拆除当前模式(FM/菜单/天气/秒表/搜索), 避免叠加运行 */
     DualStandbyWorkOFF();
     meshDat.popupTime = 0;      /* 防御性清理: 避免残留的主界面弹窗计时在此后异常触发 */
+    meshDat.pendingRelay = 0;   /* 丢弃进入时仍未发出的中继 */
     g_sysRunPara.sysRunMode = MODE_MESH;
     meshDat.uiScreen = MESHUI_INBOX;
     meshDat.cursor = 0;
-    meshDat.unreadCnt = 0;
+    /* 未读计数不在此清零: 逐条打开消息时递减, 与列表中的'*'标记保持一致 */
     DisplayMeshInbox();
 }
 
@@ -95,6 +97,7 @@ static const char * const tapTable[10] =
 static const char tapPunct[] = ".,?!/-+";
 
 #define COMPOSE_TAP_MS  800
+#define MESH_RELAY_DEADLINE_MS  3000    /* 中继排队后的最长存活时间 */
 
 extern void Mesh_ComposeStart(void)
 {
@@ -405,6 +408,7 @@ static void Mesh_HandleRxFrame(U8 *raw)
         meshDat.relayFrame = f;
         meshDat.pendingRelay = 1;
         meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);  /* 随机退避 */
+        meshDat.relayDeadline = MESH_RELAY_DEADLINE_MS;         /* 超时未发出即丢弃 */
     }
 }
 
@@ -428,6 +432,12 @@ extern void MeshTask(void)
     {
         meshDat.popupTime = 0;
         DisplayHomePage();
+    }
+
+    /* 排队的中继超时未发出(信道长期忙/长时间离开可发送状态): 丢弃, 不再堆积 */
+    if (meshDat.pendingRelay && meshDat.relayDeadline == 0)
+    {
+        meshDat.pendingRelay = 0;
     }
 
     if (MeshRxAllowed())
@@ -457,5 +467,6 @@ extern void MeshTask(void)
     {
         Rfic_ExitFSKMode();
         meshDat.state = MESH_IDLE;
+        meshDat.pendingRelay = 0;   /* 已撤防(含MESH关闭): 丢弃待发中继 */
     }
 }

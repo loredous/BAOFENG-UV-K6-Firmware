@@ -88,6 +88,10 @@ extern void SysTickHandler(void)
             {
                 meshDat.backoffTime--;
             }
+            if (meshDat.relayDeadline != 0)
+            {
+                meshDat.relayDeadline--;
+            }
             if (meshDat.popupTime != 0)
             {
                 meshDat.popupTime--;
