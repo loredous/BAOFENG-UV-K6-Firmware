@@ -12,3 +12,4 @@ bf_uvk6
 __pycache__/
 /build-host/
 
+.worktrees/
