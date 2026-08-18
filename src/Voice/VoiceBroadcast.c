@@ -198,7 +198,7 @@ extern void Audio_PlayNumInQueue(U8 Data)
 
 }
 
-extern void Audio_PlayChanNum(U8 Data)	
+extern void Audio_PlayChanNum(U16 Data)
 {
     U8 i,j;
     U8 k;

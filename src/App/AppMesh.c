@@ -475,7 +475,7 @@ extern void MeshTask(void)
        DisplayHomePage() call that RF_TxTask()'s TX_STOP branch makes one tick after
        SENT is shown. Limited to MODE_MESH, to avoid conflicting with Task 10's
        MODE_MAIN popupTime hook below. */
-    if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MESH)
+    if (meshDat.popupTime != 0 && meshDat.popupTime <= 10 && g_sysRunPara.sysRunMode == MODE_MESH)
     {
         meshDat.popupTime = 0;
         if (meshDat.uiScreen == MESHUI_INBOX)
@@ -486,7 +486,7 @@ extern void MeshTask(void)
 
     /* Task 10: auto-close the main-screen popup after its 5 s timeout; mutually exclusive
        with the MODE_MESH hook above by mode */
-    if (meshDat.popupTime == 1 && g_sysRunPara.sysRunMode == MODE_MAIN)
+    if (meshDat.popupTime != 0 && meshDat.popupTime <= 10 && g_sysRunPara.sysRunMode == MODE_MAIN)
     {
         meshDat.popupTime = 0;
         DisplayHomePage();
