@@ -174,5 +174,7 @@ test:
 	@mkdir -p $(HOST_TESTDIR)
 	$(CC_HOST) $(HOST_CFLAGS) -o $(HOST_TESTDIR)/test_meshproto tests/host/test_meshproto.c src/App/MeshProto.c
 	./$(HOST_TESTDIR)/test_meshproto
+	$(CC_HOST) $(HOST_CFLAGS) -o $(HOST_TESTDIR)/test_dflogic tests/host/test_dflogic.c src/App/DfLogic.c
+	./$(HOST_TESTDIR)/test_dflogic
 
 .PHONY: all rebuild clean test .FORCE
