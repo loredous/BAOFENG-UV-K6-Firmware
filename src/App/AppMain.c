@@ -1,6 +1,6 @@
 #include "includes.h"
 
-const U8 sideKeyEvent[] = {KEYID_NONE,KEYID_LIGHT,KEYID_PWRSW,KEYID_SCAN,KEYID_VOX,KEYID_SOS,KEYID_FM,KEYID_MESH};
+const U8 sideKeyEvent[] = {KEYID_NONE,KEYID_LIGHT,KEYID_PWRSW,KEYID_SCAN,KEYID_VOX,KEYID_SOS,KEYID_FM,KEYID_MESH,KEYID_DF};
 const U8 DefaultSideKeyEvent[3] = {KEYID_LIGHT,KEYID_SOS,KEYID_FM};
 
 extern U8 Sidekey_GetRemapEvent(U8 event)
@@ -10,7 +10,7 @@ extern U8 Sidekey_GetRemapEvent(U8 event)
     switch(event)
     {
         case KEYID_SIDEKEY1:
-             if(g_radioInform.userSideKey[0] > 7)
+             if(g_radioInform.userSideKey[0] > 8)
              {
                  realEvent = DefaultSideKeyEvent[0];
              }
@@ -20,7 +20,7 @@ extern U8 Sidekey_GetRemapEvent(U8 event)
              }
              break;
         case KEYID_SIDEKEYL1:
-             if(g_radioInform.userSideKey[1] > 7)
+             if(g_radioInform.userSideKey[1] > 8)
              {
                  realEvent = DefaultSideKeyEvent[1];
              }
@@ -30,7 +30,7 @@ extern U8 Sidekey_GetRemapEvent(U8 event)
              }
              break;
         case KEYID_SIDEKEY2:
-             if(g_radioInform.userSideKey[2] > 7)
+             if(g_radioInform.userSideKey[2] > 8)
              {
                  realEvent = DefaultSideKeyEvent[2];
              }
@@ -101,6 +101,9 @@ extern void SideKey_Process(U8 realEvent)
             break;
         case KEYID_MESH:
              Mesh_EnterMode();
+             break;
+        case KEYID_DF:
+             Df_EnterMode();
              break;
         default:
             break;

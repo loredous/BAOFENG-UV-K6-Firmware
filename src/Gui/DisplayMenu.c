@@ -297,6 +297,7 @@ const String *SideKeyCnStr[] =
     "警报开关",
     "收音机开关",
     "MESH",
+    "DF",
 };
 const String *SideKeyEnStr[] = 
 {
@@ -308,6 +309,7 @@ const String *SideKeyEnStr[] =
     "Alarm on/off",
     "Radio on/off",
     "MESH",
+    "DF",
 };
 
 const String *RxEndTailSelCnStr[] = 
