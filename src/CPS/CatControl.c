@@ -189,15 +189,16 @@ static void CatSetPower(U8 side, U8 value)
     g_ChannelVfoInfo.chVfoInfo[side].txPower = value;
 
     // Per-channel/VFO settings must land in both the decoded copy above and the matching
-    // raw flash record, low nibble preserved -- same pattern as the S_TXPR menu handler.
+    // raw flash record. The scramble code lives in the high nibble of the raw txPower byte
+    // (see ChannleVfoDataInit in Radio.c), so preserve it and only replace the power bit.
     if(g_ChannelVfoInfo.chVfoInfo[side].chVfoMode == CHAN_MODE)
     {
-        g_ChannelVfoInfo.channelInfo[side].txPower = (g_ChannelVfoInfo.channelInfo[side].txPower & 0x0f) | value;
+        g_ChannelVfoInfo.channelInfo[side].txPower = (g_ChannelVfoInfo.channelInfo[side].txPower & 0xF0) | value;
         Flash_SaveChannelData(g_ChannelVfoInfo.channelNum[side], (U8 *)&g_ChannelVfoInfo.channelInfo[side].rxFreq, g_ChannelVfoInfo.chVfoInfo[side].channelName);
     }
     else
     {
-        g_ChannelVfoInfo.vfoInfo[side].txPower = (g_ChannelVfoInfo.vfoInfo[side].txPower & 0x0f) | value;
+        g_ChannelVfoInfo.vfoInfo[side].txPower = (g_ChannelVfoInfo.vfoInfo[side].txPower & 0xF0) | value;
         Flash_SaveVfoData(side);
     }
 

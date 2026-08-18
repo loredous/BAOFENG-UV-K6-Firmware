@@ -491,6 +491,11 @@ U8 Rfic_GetTxPAPara(void)
         }
         bufAPC = TXPWR_V_136[g_CurrentVfo->txPower];
     }
+    else
+    {
+        index = 0;
+        bufAPC = TXPWR_V_136[g_CurrentVfo->txPower];
+    }
     return bufAPC[index];
 }
 
@@ -951,6 +956,7 @@ void Rfic_SQLSetup()
     U16 FREQ_TEMP;
 
     UINT_BUFF = TH_SQL_TAB[g_radioInform.sqlLevel];
+    i = TH_SQL_TAB_MUTE[g_radioInform.sqlLevel];
     FREQ_TEMP = g_CurrentVfo->rx->frequency / 100000;
     if(g_CurrentVfo->rx->frequency >= 40000000)
     {
@@ -1629,11 +1635,11 @@ U32 Rfic_GetCtsDcsData(void)
         cnt00 = 0;
         for(i = 0; i < 5; i++)
         {
-            if(buf[0] == 0xFF)
+            if(buf[i] == 0xFF)
             {
                 cntFF++;
             }
-            else if(buf[0] == 0x00)
+            else if(buf[i] == 0x00)
             {
                 cnt00++;
             }

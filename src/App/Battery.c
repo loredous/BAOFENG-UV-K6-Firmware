@@ -1,6 +1,6 @@
 #include "includes.h"
 
-const U8 TH_BATT_TAB[7] = { 130, 139, 147, 156, 165, 183 };
+const U8 TH_BATT_TAB[7] = { 130, 139, 147, 156, 165, 183, 195 };
 const U8 *battIcon[] = {iconBatt1,iconBatt2,iconBatt3,iconBattFull,iconBattEmpty};
 STR_BATTERY battery;
 STR_POWERSAVE powerSave; 

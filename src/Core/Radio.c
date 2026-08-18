@@ -449,9 +449,9 @@ extern void VfoFreqDown(U8  isScan)
     }
     else
     {
-        if((g_rfMoudel.amRxEn == 1) && (lastFreq < 1080 && lastFreq >= 1360))
+        if((g_rfMoudel.amRxEn == 1) && (lastFreq >= 1080 && lastFreq < 1360))
         {
-            if(tempFreq < 10800000)
+            if(tempFreq < 1080)
             {//AM模式
                 g_ChannelVfoInfo.chVfoInfo[g_ChannelVfoInfo.switchAB].freqRx.frequency = 13600000 - stepList[g_ChannelVfoInfo.chVfoInfo[g_ChannelVfoInfo.switchAB].freqStep];
             }
