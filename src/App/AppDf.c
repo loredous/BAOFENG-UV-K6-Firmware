@@ -70,10 +70,12 @@ extern void KeyProcess_Df(U8 keyEvent)
     switch (keyEvent)
     {
         case KEYID_UP:
+            ResetInputBuf();   /* abandon any partial digit entry so DfTask()'s gate clears */
             VfoFreqUp(0);
             DisplayDf();
             break;
         case KEYID_DOWN:
+            ResetInputBuf();   /* abandon any partial digit entry so DfTask()'s gate clears */
             VfoFreqDown(0);
             DisplayDf();
             break;
@@ -90,6 +92,7 @@ extern void KeyProcess_Df(U8 keyEvent)
             Main_KeyDigitalInput(keyEvent);
             break;
         case KEYID_VM:
+            ResetInputBuf();   /* abandon any partial digit entry so DfTask()'s gate clears */
             newIdx = DfLogic_SensitivityUp(dfDat.sensitivityIdx);
             if (newIdx == dfDat.sensitivityIdx)
             {
@@ -103,6 +106,7 @@ extern void KeyProcess_Df(U8 keyEvent)
             }
             break;
         case KEYID_AB:
+            ResetInputBuf();   /* abandon any partial digit entry so DfTask()'s gate clears */
             newIdx = DfLogic_SensitivityDown(dfDat.sensitivityIdx);
             if (newIdx == dfDat.sensitivityIdx)
             {
@@ -116,6 +120,7 @@ extern void KeyProcess_Df(U8 keyEvent)
             }
             break;
         case KEYID_BAND:
+            ResetInputBuf();   /* abandon any partial digit entry so DfTask()'s gate clears */
             dfDat.peakRaw = dfDat.liveRaw;   /* most recent DfTask() sample, <=100ms old */
             BeepOut(BEEP_FASTSW);
             DisplayDf();
