@@ -1,7 +1,7 @@
 # Direction Finding — Design
 
 **Date:** 2026-08-17
-**Status:** Approved design, pre-implementation
+**Status:** Implemented, pending hardware verification
 
 ## Summary
 
