@@ -96,6 +96,7 @@ OBJS += src/Driver/Systick.o
 # Gui
 OBJS += src/Gui/DisplayBattery.o
 OBJS += src/Gui/DisplayCheckPassword.o
+OBJS += src/Gui/DisplayDf.o
 OBJS += src/Gui/DisplayDtmf.o
 OBJS += src/Gui/DisplayFm.o
 OBJS += src/Gui/DisplayInputbox.o
@@ -122,6 +123,8 @@ OBJS += src/BSP/kd32f328_it.o
 
 # App
 OBJS += src/App/AppAlarm.o
+OBJS += src/App/AppDf.o
+OBJS += src/App/DfLogic.o
 OBJS += src/App/AppDtmf.o
 OBJS += src/App/AppFm.o
 OBJS += src/App/AppMain.o

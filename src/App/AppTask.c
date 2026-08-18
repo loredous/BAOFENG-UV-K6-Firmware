@@ -33,6 +33,7 @@ extern void App_100msTask(void)
     CheckAutoKeyLockTask();
     LightFlashTask();
     VoxCheckTask();
+    DfTask();
 }
 
 extern void App_500msTask(void)
@@ -103,6 +104,9 @@ extern void AppRunTask(void)
                        break;
                    case MODE_MESH:
                        KeyProcess_Mesh(keyEvent);
+                       break;
+                   case MODE_DF:
+                       KeyProcess_Df(keyEvent);
                        break;
                    case MODE_MAIN:
                    default:
