@@ -90,7 +90,9 @@ DF's VFO **is** the live VFO — no private/shadow frequency variable.
   immediately on the RF path — no extra plumbing needed.
 - Whatever frequency DF leaves the radio on persists to the real VFO A/B
   record, same as tuning from the main screen. DF does not touch channel
-  mode, A/B side selection, or any other VFO/channel state.
+  mode, A/B side selection, or any other VFO/channel state. If the active side
+  was in channel mode on entry, DF forces it to VFO mode (the tuning calls above
+  require it) and restores channel mode on exit, so the forcing is transient.
 
 ## Key map (`KeyProcess_Df`, new `src/App/AppDf.c`)
 

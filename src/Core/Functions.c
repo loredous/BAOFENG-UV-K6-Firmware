@@ -32,6 +32,12 @@ extern void ExitAllFunction(U8 flag)
         Mesh_ExitMode();
     }
 
+    if(g_sysRunPara.sysRunMode == MODE_DF)
+    {//DF mode: fall back to the main screen on a PTT-style preemption so the meter
+     //stops sampling and redrawing over the TX screen
+        Df_ExitMode();
+    }
+
     if(g_sysRunPara.sysRunMode == MODE_MENU)
     {
         Menu_ExitMode();

@@ -3,7 +3,7 @@
 
 const char *DfSensLabel[DF_SENS_STEPS] = {"x0.001", "x0.01", "x0.1", "x1", "x10", "x100"};
 
-unsigned char DfLogic_SensitivityUp(unsigned char idx)
+extern unsigned char DfLogic_SensitivityUp(unsigned char idx)
 {
     if (idx < DF_SENS_MAX_IDX)
     {
@@ -12,7 +12,7 @@ unsigned char DfLogic_SensitivityUp(unsigned char idx)
     return idx;
 }
 
-unsigned char DfLogic_SensitivityDown(unsigned char idx)
+extern unsigned char DfLogic_SensitivityDown(unsigned char idx)
 {
     if (idx > DF_SENS_MIN_IDX)
     {
@@ -21,12 +21,12 @@ unsigned char DfLogic_SensitivityDown(unsigned char idx)
     return idx;
 }
 
-unsigned char DfLogic_PeakUpdate(unsigned char peak, unsigned char rawRssi)
+extern unsigned char DfLogic_PeakUpdate(unsigned char peak, unsigned char rawRssi)
 {
     return (rawRssi > peak) ? rawRssi : peak;
 }
 
-unsigned char DfLogic_BarFillPx(unsigned char rawRssi, unsigned char barMaxPx)
+extern unsigned char DfLogic_BarFillPx(unsigned char rawRssi, unsigned char barMaxPx)
 {
     return (unsigned char)(((unsigned int)rawRssi * barMaxPx) / 255u);
 }
@@ -35,7 +35,7 @@ unsigned char DfLogic_BarFillPx(unsigned char rawRssi, unsigned char barMaxPx)
    decade exponent from -3 to +2. Formatted directly per case instead of a
    generic pow10 loop so every code path is a single sprintf with an
    obviously-correct format string. */
-void DfLogic_FormatScaled(char *out, unsigned char rawRssi, unsigned char sensIdx)
+extern void DfLogic_FormatScaled(char *out, unsigned char rawRssi, unsigned char sensIdx)
 {
     unsigned int r = rawRssi;
 

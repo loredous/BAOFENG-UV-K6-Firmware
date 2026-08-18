@@ -13,7 +13,14 @@ extern void Df_EnterMode(void)
     if (g_ChannelVfoInfo.chVfoInfo[g_ChannelVfoInfo.switchAB].chVfoMode == CHAN_MODE)
     {
         Radio_SwitchChannelOrVfo();
+        dfDat.forcedVfoMode = 1;   /* restored on exit so the forcing stays transient */
     }
+    else
+    {
+        dfDat.forcedVfoMode = 0;
+    }
+
+    g_sysRunPara.moniFlag = 1;   /* keeps RF_RxTask() re-arming RX_MONI after every RxReset() */
 
     if (g_sysRunPara.rfRxFlag.rxReceiveOn == ON)
     {
@@ -29,7 +36,8 @@ extern void Df_EnterMode(void)
     }
 
     dfDat.sensitivityIdx = DF_SENS_DEFAULT_IDX;
-    dfDat.peakRaw = (U8)Rfic_GetRssiVal();
+    dfDat.liveRaw = (U8)Rfic_GetRssiVal();
+    dfDat.peakRaw = dfDat.liveRaw;
 
     g_sysRunPara.sysRunMode = MODE_DF;
     DisplayDf();
@@ -38,10 +46,20 @@ extern void Df_EnterMode(void)
 extern void Df_ExitMode(void)
 {
     g_sysRunPara.sysRunMode = MODE_MAIN;
+    g_sysRunPara.moniFlag = 0;
     RF_RxEnd();
     SpeakerSwitch(OFF);
     RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
+
+    /* undo the entry-time channel->VFO forcing so DF leaves no persistent state */
+    if (dfDat.forcedVfoMode)
+    {
+        Radio_SwitchChannelOrVfo();
+        dfDat.forcedVfoMode = 0;
+    }
+
     g_rfRxState = RX_READY;
+    ResetInputBuf();
     DisplayHomePage();
 }
 
@@ -98,7 +116,7 @@ extern void KeyProcess_Df(U8 keyEvent)
             }
             break;
         case KEYID_BAND:
-            dfDat.peakRaw = (U8)Rfic_GetRssiVal();
+            dfDat.peakRaw = dfDat.liveRaw;   /* most recent DfTask() sample, <=100ms old */
             BeepOut(BEEP_FASTSW);
             DisplayDf();
             break;
@@ -120,7 +138,17 @@ extern void DfTask(void)
         return;
     }
 
+    /* single RSSI sample per tick: the meter, the numeric value and the peak
+       all derive from the same reading */
     rawRssi = (U8)Rfic_GetRssiVal();
+    dfDat.liveRaw = rawRssi;
     dfDat.peakRaw = DfLogic_PeakUpdate(dfDat.peakRaw, rawRssi);
+
+    if (g_inputbuf.len != 0)
+    {
+        /* frequency digits are being typed - leave the input overlay on screen */
+        return;
+    }
+
     DisplayDf();
 }

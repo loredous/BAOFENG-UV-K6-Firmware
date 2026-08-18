@@ -175,6 +175,11 @@ extern void PowerSaveTask(void)
         return;   /* Mesh needs to keep receiving; disable power-save duty cycling */
     }
 
+    if (g_sysRunPara.sysRunMode == MODE_DF)
+    {
+        return;   /* DF meters live RSSI; duty cycling the receiver would corrupt the readings */
+    }
+
     if(alarmDat.alarmStates || g_sysRunPara.sysRunMode == MODE_SCAN)
     {//在报警模式或者是在扫描模式不省电
         return;
