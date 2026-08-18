@@ -1,6 +1,10 @@
 #include "includes.h"
 
-#define DF_FREQ_X       14
+/* DisplayCurFreq() draws ~7 bold 12x13 digits/dot (~85px) plus a smaller
+   6x7 sub-kHz suffix (~14px) starting at DF_FREQ_X, so DF_FREQ_X is kept
+   low enough that the ~99px-wide frequency text clears DF_BAR_X with a
+   few pixels of margin. */
+#define DF_FREQ_X       2
 #define DF_FREQ_Y       12
 
 #define DF_BAR_X        108
@@ -13,18 +17,6 @@
 #define DF_PEAK_Y       58
 #define DF_TEXT_X       4
 
-/* No shared "draw the current working frequency" helper exists in this
-   codebase (DisplaySearch.c / DisplayScanQT.c each format it locally with
-   the same sprintf pattern), so DF follows that same local-helper
-   convention rather than inventing a cross-module API. */
-static void DfDisplayFreq(U8 posY, U8 posX, U32 freq)
-{
-    char buf[12];
-
-    sprintf(buf, "%3d.%0.5d", freq / 100000, freq % 100000);
-    LCD_DisplayText(posY, posX, (U8 *)buf, FONTSIZE_12x12, LCD_DIS_NORMAL);
-}
-
 extern void DisplayDf(void)
 {
     char buf[16];
@@ -33,7 +25,7 @@ extern void DisplayDf(void)
 
     LCD_ClearWorkArea();
 
-    DfDisplayFreq(DF_FREQ_Y, DF_FREQ_X, g_CurrentVfo->rx->frequency);
+    DisplayCurFreq(DF_FREQ_X, DF_FREQ_Y, g_CurrentVfo->rx->frequency);
 
     rawRssi = (U8)Rfic_GetRssiVal();
 

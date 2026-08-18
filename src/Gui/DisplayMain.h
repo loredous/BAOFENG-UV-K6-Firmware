@@ -24,6 +24,7 @@ extern void DisplayUpdateLockFlag(U8 UpdateF);
 extern void DisplayStateBar(void);
 extern void DisplayHomePage(void);
 extern void DisplayRadioHome(void);
+extern void DisplayCurFreq(U8 posx, U8 posy, U32 freq);
 extern void DisplayInputChNum(void);
 extern void DisplayInputVfoFreq(void);
 extern void DisplayTxMode(void);
