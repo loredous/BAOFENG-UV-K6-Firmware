@@ -21,6 +21,10 @@ enum { MESHUI_INBOX = 0, MESHUI_READ, MESHUI_COMPOSE };
    not be retried. */
 enum { MESH_TX_BUSY = 0, MESH_TX_OK = 1, MESH_TX_REFUSED = 2 };
 
+/* Sender-side pending-send tracking, driven by MeshTask()'s ackAckWait-expiry check.
+   WAITING -> DELIVERED (matching ACK received) or FAILED (3 retransmits, still no ACK). */
+enum { MESH_SEND_IDLE = 0, MESH_SEND_WAITING, MESH_SEND_DELIVERED, MESH_SEND_FAILED };
+
 typedef struct
 {
     U8  origCs[6];
@@ -51,6 +55,17 @@ typedef struct
     U8  composeLastKey;
     U8  composeTapIdx;
     U16 composeTapTime; /* ms, decremented in SysTickHandler */
+    U8  pendingAck;      /* 1 while an ACK is queued to send after ackBackoff elapses */
+    U8  ackOrigCs[6];    /* origCs of the message being acknowledged */
+    U8  ackMsgId;
+    U16 ackBackoff;      /* ms, decremented in SysTickHandler; ACK sent when this hits 0 */
+    U8  sendState;       /* MESH_SEND_*; tracks the single most-recently-sent message */
+    U8  sendMsgId;
+    U8  sendLen;         /* length of the text in meshDat.composeBuf that was sent -- retransmit
+                             reuses composeBuf directly, see Mesh_SendText()'s comment */
+    U8  sendRetryCount;  /* retransmits sent so far, 0-3 */
+    U16 sendAckWait;     /* ms, decremented in SysTickHandler; retry/fail fires at 0 while
+                             sendState == MESH_SEND_WAITING */
     U8  rxActive;        /* 1 while a fragment reassembly is in progress */
     STR_MESH_FRAME rxFrame;  /* ttl/origCs/msgId/relayCs from the in-progress frame 0; .text/.len
                                  fill in as continuation fragments arrive */

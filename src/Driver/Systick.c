@@ -26,6 +26,14 @@ extern void SysTickHandler(void)
     {
         meshDat.rxTimeout--;
     }
+    if (meshDat.ackBackoff != 0)
+    {
+        meshDat.ackBackoff--;
+    }
+    if (meshDat.sendAckWait != 0)
+    {
+        meshDat.sendAckWait--;
+    }
 
     if(g_msCont >= 10)
     {
