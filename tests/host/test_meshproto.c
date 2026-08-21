@@ -62,7 +62,7 @@ int main(void)
     buf[15] = 1;
     assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* fragCount below MESH_FRAGCOUNT_MIN */
     MeshProto_BuildFrame0(buf, &f);
-    buf[15] = 6;
+    buf[15] = MESH_FRAGCOUNT_MAX + 1;
     assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* fragCount above MESH_FRAGCOUNT_MAX */
 
     /* continuation fragment: round-trip (whole 10-char message fits in one) */

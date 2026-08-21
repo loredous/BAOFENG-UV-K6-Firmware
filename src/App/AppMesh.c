@@ -29,6 +29,20 @@ extern void Mesh_ExitMode(void)
     DisplayHomePage();
 }
 
+/* Returns the highest legal meshDat.readScroll value for the currently-open
+   message -- 0 if it fits in the MESHREAD_ROWS-row window as-is. */
+static U8 Mesh_ReadMaxScroll(void)
+{
+    U8 totalRows;
+
+    if (meshDat.inboxCnt == 0)
+    {
+        return 0;
+    }
+    totalRows = (U8)((meshInbox[meshDat.cursor].len + MESHREAD_ROW_CHARS - 1) / MESHREAD_ROW_CHARS);
+    return (totalRows > MESHREAD_ROWS) ? (U8)(totalRows - MESHREAD_ROWS) : 0;
+}
+
 extern void KeyProcess_Mesh(U8 keyEvent)
 {
     if (meshDat.uiScreen == MESHUI_COMPOSE)
@@ -45,12 +59,22 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                 meshDat.cursor--;
                 DisplayMeshInbox();
             }
+            else if (meshDat.uiScreen == MESHUI_READ && meshDat.readScroll > 0)
+            {
+                meshDat.readScroll--;
+                DisplayMeshRead();
+            }
             break;
         case KEYID_DOWN:
             if (meshDat.uiScreen == MESHUI_INBOX && meshDat.cursor + 1 < meshDat.inboxCnt)
             {
                 meshDat.cursor++;
                 DisplayMeshInbox();
+            }
+            else if (meshDat.uiScreen == MESHUI_READ && meshDat.readScroll < Mesh_ReadMaxScroll())
+            {
+                meshDat.readScroll++;
+                DisplayMeshRead();
             }
             break;
         case KEYID_MENU:
@@ -64,6 +88,7 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                         if (meshDat.unreadCnt) meshDat.unreadCnt--;
                     }
                     meshDat.uiScreen = MESHUI_READ;
+                    meshDat.readScroll = 0;
                     DisplayMeshRead();
                 }
             }
@@ -515,15 +540,17 @@ static void Mesh_HandleFrame0(const U8 *bytes)
     meshDat.rxFragMask = 0;
     meshDat.rxActive = 1;
     meshDat.rxTimeout = MESH_RX_TIMEOUT_MS;
-    uartSendChar('0');           /* DEBUG: frame 0 accepted, reassembly (re)started -- remove once
-                                     this design is confirmed working on hardware */
+    if (CatMeshDebugEnabled())
+    {
+        uartSendChar('0');       /* frame 0 accepted, reassembly (re)started */
+    }
 }
 
 static void Mesh_HandleContFrame(const U8 *bytes)
 {
     U8 msgId, fragIdx, textLen;
     U8 text[MESH_CONT_TEXT_MAX];
-    U8 bit;
+    U32 bit;
 
     if (!MeshProto_ParseCont(bytes, &msgId, &fragIdx, text, &textLen))
     {
@@ -537,7 +564,7 @@ static void Mesh_HandleContFrame(const U8 *bytes)
     {
         return;
     }
-    bit = (U8)(1u << (fragIdx - 1));
+    bit = (U32)1u << (fragIdx - 1);
     if (meshDat.rxFragMask & bit)
     {
         return;                       /* duplicate, already have this fragment */
@@ -547,12 +574,17 @@ static void Mesh_HandleContFrame(const U8 *bytes)
     meshDat.rxFrame.len = (U8)(meshDat.rxFrame.len + textLen);
     meshDat.rxFragMask |= bit;
     meshDat.rxTimeout = MESH_RX_TIMEOUT_MS;
-    uartSendChar('c');           /* DEBUG: continuation fragment accepted -- remove once this
-                                     design is confirmed working on hardware */
-
-    if (meshDat.rxFragMask == (U8)((1u << (meshDat.rxFragCount - 1)) - 1))
+    if (CatMeshDebugEnabled())
     {
-        uartSendChar('R');       /* DEBUG: all fragments present -- remove once confirmed working */
+        uartSendChar('c');       /* continuation fragment accepted */
+    }
+
+    if (meshDat.rxFragMask == (((U32)1u << (meshDat.rxFragCount - 1)) - 1))
+    {
+        if (CatMeshDebugEnabled())
+        {
+            uartSendChar('R');   /* all fragments present */
+        }
         Mesh_HandleReassembled(&meshDat.rxFrame);
         Mesh_RxAbort();
     }
@@ -597,7 +629,10 @@ extern void MeshTask(void)
        existing behavior for a single lost frame (see the design doc). */
     if (meshDat.rxActive && meshDat.rxTimeout == 0)
     {
-        uartSendChar('T');       /* DEBUG: reassembly timed out -- remove once confirmed working */
+        if (CatMeshDebugEnabled())
+        {
+            uartSendChar('T');   /* reassembly timed out */
+        }
         Mesh_RxAbort();
     }
 

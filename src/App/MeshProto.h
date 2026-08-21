@@ -5,14 +5,16 @@
 
 #define MESH_MAGIC          0xB6   /* frame 0 (metadata fragment) */
 #define MESH_MAGIC_CONT     0xB7   /* continuation fragment (text) */
-#define MESH_TEXT_MAX       48     /* max message text length, unchanged from the original design */
+#define MESH_TEXT_MAX       252    /* max message text length: 21 continuation fragments x
+                                       MESH_CONT_TEXT_MAX, the closest whole-fragment count to 256 */
 #define MESH_CONT_TEXT_MAX  12     /* text bytes carried per continuation fragment */
 #define MESH_FRAME_BYTES    16     /* one physical fragment == the FD6818's real FSK FIFO depth */
 #define MESH_FRAME_WORDS    8
 #define MESH_CS_LEN         6
 #define MESH_DEDUP_SIZE     16
 #define MESH_FRAGCOUNT_MIN  2      /* frame 0 + at least one continuation fragment */
-#define MESH_FRAGCOUNT_MAX  5      /* frame 0 + ceil(MESH_TEXT_MAX / MESH_CONT_TEXT_MAX) */
+#define MESH_FRAGCOUNT_MAX  22     /* frame 0 + ceil(MESH_TEXT_MAX / MESH_CONT_TEXT_MAX); fits the
+                                       single-byte fragCount field in frame 0 and the U32 rxFragMask */
 
 typedef struct
 {
@@ -21,8 +23,9 @@ typedef struct
     unsigned char origCs[MESH_CS_LEN];
     unsigned char msgId;
     unsigned char relayCs[MESH_CS_LEN];
-    unsigned char len;              /* 0-48; total text length -- meaningful on a fully-built or
-                                        fully-reassembled frame, not on an in-progress reassembly */
+    unsigned char len;              /* 0-MESH_TEXT_MAX; total text length -- meaningful on a
+                                        fully-built or fully-reassembled frame, not on an
+                                        in-progress reassembly */
     unsigned char text[MESH_TEXT_MAX];
 } STR_MESH_FRAME;
 

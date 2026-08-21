@@ -51,6 +51,7 @@ extern void DisplayMeshRead(void)
     STR_MESH_MSG *m = &meshInbox[meshDat.cursor];
     char line[24];
     U8 i, y, n, csLen;
+    U16 off;
 
     LCD_ClearWorkArea();
     csLen = 6;
@@ -69,15 +70,17 @@ extern void DisplayMeshRead(void)
     }
     LCD_DisplayText(MESHREAD_Y0, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);
 
-    /* Body wraps at 20 chars; 3 rows x 20 >= 48 so the whole text is visible.
+    /* Body wraps at MESHREAD_ROW_CHARS chars/row, MESHREAD_ROWS rows visible at a time,
+       scrolled by meshDat.readScroll (rows) via the UP/DOWN keys -- see Mesh_ReadMaxScroll().
        The work area is pages 1..7 (y = 8..63), 56 rows, which fits exactly four
        12-px rows: header at y=12, last body row at y=48 (last pixel y=59). Any
        lower (e.g. y=56) makes SC5260_DisplayArea()'s second half-page write land
        in gLcdBuffer[8] — out of bounds. */
-    for (i = 0; i < 3 && i * 20 < m->len; i++)
+    for (i = 0; i < MESHREAD_ROWS && (U16)(meshDat.readScroll + i) * MESHREAD_ROW_CHARS < m->len; i++)
     {
-        n = (U8)((m->len - i * 20) > 20 ? 20 : (m->len - i * 20));
-        memcpy(line, &m->text[i * 20], n);
+        off = (U16)(meshDat.readScroll + i) * MESHREAD_ROW_CHARS;
+        n = (U8)((m->len - off) > MESHREAD_ROW_CHARS ? MESHREAD_ROW_CHARS : (m->len - off));
+        memcpy(line, &m->text[off], n);
         line[n] = 0;
         y = (U8)(MESHREAD_Y0 + (i + 1) * MESHREAD_DY);
         LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12, LCD_DIS_NORMAL);

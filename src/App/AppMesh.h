@@ -3,6 +3,11 @@
 
 #define MESH_INBOX_SIZE   10
 
+/* MESHUI_READ body layout: text wraps at MESHREAD_ROW_CHARS chars/row, with
+   MESHREAD_ROWS rows visible at once (see the geometry note in DisplayMeshRead()). */
+#define MESHREAD_ROW_CHARS  20
+#define MESHREAD_ROWS       3
+
 #define MESH_ENABLED()    (g_radioInform.meshCfg & 0x01)
 /* 0=ACTIVE, 1=A, 2=B; 3 is invalid (leftover codeplug/CPS write), normalized to ACTIVE */
 #define MESH_VFOSEL()     (((((g_radioInform.meshCfg) >> 1) & 0x03) > 2) ? 0 : (((g_radioInform.meshCfg) >> 1) & 0x03))
@@ -22,7 +27,7 @@ typedef struct
     U8  relayCs[6];
     U8  len;
     U8  unread;
-    U8  text[48];
+    U8  text[MESH_TEXT_MAX];
 } STR_MESH_MSG;
 
 typedef struct
@@ -30,6 +35,8 @@ typedef struct
     U8  state;          /* MESH_IDLE / MESH_ARMED */
     U8  uiScreen;       /* MESHUI_* , valid in MODE_MESH */
     U8  cursor;         /* inbox selection index */
+    U8  readScroll;     /* MESHUI_READ: index (in 20-char body rows) of the top row shown;
+                            reset to 0 whenever a message is (re)opened */
     U8  unreadCnt;
     U8  inboxCnt;
     U8  msgIdCtr;
@@ -40,7 +47,7 @@ typedef struct
     U16 relayDeadline;  /* ms, decremented in SysTickHandler; pendingRelay is dropped at 0 */
     U16 popupTime;      /* ms, decremented in SysTickHandler */
     U8  composeLen;
-    U8  composeBuf[48];
+    U8  composeBuf[MESH_TEXT_MAX];
     U8  composeLastKey;
     U8  composeTapIdx;
     U16 composeTapTime; /* ms, decremented in SysTickHandler */
@@ -48,7 +55,8 @@ typedef struct
     STR_MESH_FRAME rxFrame;  /* ttl/origCs/msgId/relayCs from the in-progress frame 0; .text/.len
                                  fill in as continuation fragments arrive */
     U8  rxFragCount;     /* total fragments expected (frame 0 + continuation), from frame 0 */
-    U8  rxFragMask;      /* bit (fragIdx-1) set once that continuation fragment has been received */
+    U32 rxFragMask;      /* bit (fragIdx-1) set once that continuation fragment has been received;
+                             U32 to cover up to MESH_FRAGCOUNT_MAX-1 continuation fragments */
     U16 rxTimeout;       /* ms, decremented in SysTickHandler; reassembly abandoned at 0 */
 } STR_MESH;
 
