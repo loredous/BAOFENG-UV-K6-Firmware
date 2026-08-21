@@ -318,25 +318,17 @@ static U8 MeshChannelBusy(void)
     return Rfic_GetSQLinkState() ? 1 : 0;
 }
 
-/* Return value: MESH_TX_OK / MESH_TX_BUSY (recoverable, channel busy) / MESH_TX_REFUSED
-   (permanent refusal, band TX-disabled/txForbid, should not retry) — callers must
-   handle these differently. Sends every fragment of the message (one frame 0 plus
-   MeshProto_FragCount(f->len)-1 continuation fragments) under a single continuous
-   key-up. See docs/superpowers/specs/2026-08-21-mesh-fragmentation-design.md. */
-static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
+/* Shared TX setup for both a multi-fragment message (Mesh_TxMessage) and a single-fragment
+   ACK (Mesh_TxAck): radio side-select, channel-busy check, key-up. Returns MESH_TX_OK if the
+   radio is now keyed and ready to write fragments, MESH_TX_BUSY (channel busy, nothing was
+   touched beyond side-select) or MESH_TX_REFUSED (TX prohibited -- band/txForbid -- key-up
+   itself failed) otherwise. Callers must pair this with MeshTxEnd(), passing this return
+   value through, on every path including early-return ones. */
+static U8 MeshTxBegin(U8 *savedSwitchAB)
 {
-    U8  bytes[MESH_FRAME_BYTES];
-    U16 words[MESH_FRAME_WORDS];
     U16 waitMs;
-    U8  savedSwitchAB;
-    U8  result;
-    U8  fragCount;
-    U8  fragIdx;
-    U8  sent;
-    U8  chunkLen;
 
-    fragCount = MeshProto_FragCount(f->len);
-
+    *savedSwitchAB = g_ChannelVfoInfo.switchAB;
     DualStandbyWorkOFF();
 
     /* The side selected by the MESH VFO setting is used for both RX and TX.
@@ -345,17 +337,14 @@ static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
        so just changing the pointer would get overwritten: here we temporarily
        switch the whole working side instead, so the TX-frequency legality check,
        RFIC configuration and PA band selection all act on the side that actually
-       transmits. Every exit path restores it at done: (single restore point). */
-    savedSwitchAB = g_ChannelVfoInfo.switchAB;
+       transmits. MeshTxEnd() restores it, on every exit path. */
     MeshSideSelect(MeshSideIndexCfg());
 
-    if (MeshChannelBusy())                        /* Sampled once, before the whole multi-fragment burst */
+    if (MeshChannelBusy())                        /* Sampled once, before the whole TX burst */
     {
-        /* Channel busy, don't transmit this time: don't tear down FSK, don't RxReset() —
-           avoids interrupting an in-progress voice call every time a backoff retry happens
-           (see the result handling at done:) */
-        result = MESH_TX_BUSY;
-        goto done;
+        /* Channel busy, don't transmit this time: don't tear down FSK, don't RxReset() --
+           avoids interrupting an in-progress voice call every time a backoff retry happens */
+        return MESH_TX_BUSY;
     }
 
     if (meshDat.state == MESH_ARMED)
@@ -369,17 +358,15 @@ static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
     if (g_rfState != RF_TX)
     {
         meshDat.txInProgress = 0;
-        result = MESH_TX_REFUSED;                 /* TX is prohibited (band/txForbid), don't retry */
-        goto done;
+        return MESH_TX_REFUSED;                   /* TX is prohibited (band/txForbid), don't retry */
     }
 
     /* Radio_EnterTxMode() only synchronously sets g_rfState and sets g_rfTxState=TX_READY;
        actually switching the RFIC into TX state (frequency synthesizer / PA enable) happens
        in RF_TxTask()'s TX_READY branch, which is normally driven by the scheduler calling
-       RF_Task() periodically. Mesh_TxMessage() is a single blocking call and won't naturally
-       see the next scheduler pass, so we explicitly drive it once here to make sure the PA
-       is really powered up before writing the first FSK fragment (the polling fallback
-       described in the task brief). */
+       RF_Task() periodically. This is a single blocking call and won't naturally see the
+       next scheduler pass, so we explicitly drive it once here to make sure the PA is
+       really powered up before writing the first FSK fragment. */
     for (waitMs = 0; waitMs < 100 && g_rfTxState == TX_READY; waitMs++)
     {
         RF_Task();
@@ -388,6 +375,54 @@ static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
 
     Rfic_SetScramble(0, g_CurrentVfo->tx->frequency);   /* Regulatory: scrambling disabled */
     DelayMs(60);                                  /* TX chain settling time */
+    return MESH_TX_OK;
+}
+
+/* Shared TX teardown, paired 1:1 with MeshTxBegin() -- beginResult is exactly what
+   MeshTxBegin() returned (or MESH_TX_OK if fragments were written successfully). */
+static void MeshTxEnd(U8 savedSwitchAB, U8 beginResult)
+{
+    if (beginResult == MESH_TX_OK)
+    {
+        Rfic_ExitFSKMode();
+        /* Mirrors the TX teardown order used in AppAlarm.c */
+        Rfic_SetPA(0);
+        Rfic_RxTxOnOffSetup(RFIC_IDLE);
+        RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
+        g_rfTxState = TX_STOP;
+        meshDat.txInProgress = 0;
+    }
+    MeshSideSelect(savedSwitchAB);                /* Restore the user's working side: every exit path goes through here */
+    if (beginResult != MESH_TX_BUSY)
+    {
+        RxReset();                                /* Skipped when the channel was busy: RFIC state wasn't touched, no reconfig needed */
+    }
+}
+
+/* Return value: MESH_TX_OK / MESH_TX_BUSY (recoverable, channel busy) / MESH_TX_REFUSED
+   (permanent refusal, band TX-disabled/txForbid, should not retry) — callers must
+   handle these differently. Sends every fragment of the message (one frame 0 plus
+   MeshProto_FragCount(f->len)-1 continuation fragments) under a single continuous
+   key-up. See docs/superpowers/specs/2026-08-21-mesh-fragmentation-design.md. */
+static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
+{
+    U8  bytes[MESH_FRAME_BYTES];
+    U16 words[MESH_FRAME_WORDS];
+    U8  savedSwitchAB;
+    U8  result;
+    U8  fragCount;
+    U8  fragIdx;
+    U8  sent;
+    U8  chunkLen;
+
+    result = MeshTxBegin(&savedSwitchAB);
+    if (result != MESH_TX_OK)
+    {
+        MeshTxEnd(savedSwitchAB, result);
+        return result;
+    }
+
+    fragCount = MeshProto_FragCount(f->len);
 
     /* One continuous key-up carries every fragment of the message: frame 0 (metadata,
        no text) followed by fragCount-1 continuation fragments (text, 12 bytes each,
@@ -412,23 +447,30 @@ static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
         sent = (U8)(sent + chunkLen);
     }
 
-    Rfic_ExitFSKMode();
+    MeshTxEnd(savedSwitchAB, MESH_TX_OK);
+    return MESH_TX_OK;
+}
 
-    /* Mirrors the TX teardown order used in AppAlarm.c */
-    Rfic_SetPA(0);
-    Rfic_RxTxOnOffSetup(RFIC_IDLE);
-    RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
-    g_rfTxState = TX_STOP;
-    meshDat.txInProgress = 0;
-    result = MESH_TX_OK;
+/* Sends a single-fragment delivery ACK for (origCs, msgId). Best-effort, same as any other
+   mesh TX: if the channel is busy or TX is refused, the ACK is simply lost -- there is no
+   retry of the ACK itself (the sender's own retry, driven by Mesh_SendRetryOrFail(), is what
+   covers a lost ACK from the sender's point of view). */
+static void Mesh_TxAck(const U8 *origCs, U8 msgId)
+{
+    U8  bytes[MESH_FRAME_BYTES];
+    U16 words[MESH_FRAME_WORDS];
+    U8  savedSwitchAB;
+    U8  result;
 
-done:
-    MeshSideSelect(savedSwitchAB);                /* Restore the user's working side: every exit path goes through here */
-    if (result != MESH_TX_BUSY)
+    result = MeshTxBegin(&savedSwitchAB);
+    if (result == MESH_TX_OK)
     {
-        RxReset();                                /* Skipped when the channel was busy: RFIC state wasn't touched, no reconfig needed */
+        MeshProto_BuildAck(bytes, origCs, msgId);
+        MeshProto_BytesToWords(bytes, words);
+        Rfic_EnterMeshMode(1);
+        Rfic_MeshTransmit(words);
     }
-    return result;
+    MeshTxEnd(savedSwitchAB, result);
 }
 
 static void Mesh_TryRelay(void)
