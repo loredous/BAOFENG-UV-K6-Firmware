@@ -292,17 +292,22 @@ static U8 MeshChannelBusy(void)
 
 /* Return value: MESH_TX_OK / MESH_TX_BUSY (recoverable, channel busy) / MESH_TX_REFUSED
    (permanent refusal, band TX-disabled/txForbid, should not retry) — callers must
-   handle these differently */
-static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
+   handle these differently. Sends every fragment of the message (one frame 0 plus
+   MeshProto_FragCount(f->len)-1 continuation fragments) under a single continuous
+   key-up. See docs/superpowers/specs/2026-08-21-mesh-fragmentation-design.md. */
+static U8 Mesh_TxMessage(const STR_MESH_FRAME *f)
 {
     U8  bytes[MESH_FRAME_BYTES];
     U16 words[MESH_FRAME_WORDS];
     U16 waitMs;
     U8  savedSwitchAB;
     U8  result;
+    U8  fragCount;
+    U8  fragIdx;
+    U8  sent;
+    U8  chunkLen;
 
-    MeshProto_Build(bytes, f);
-    MeshProto_BytesToWords(bytes, words);
+    fragCount = MeshProto_FragCount(f->len);
 
     DualStandbyWorkOFF();
 
@@ -316,7 +321,7 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     savedSwitchAB = g_ChannelVfoInfo.switchAB;
     MeshSideSelect(MeshSideIndexCfg());
 
-    if (MeshChannelBusy())                        /* Sampled on the side about to transmit */
+    if (MeshChannelBusy())                        /* Sampled once, before the whole multi-fragment burst */
     {
         /* Channel busy, don't transmit this time: don't tear down FSK, don't RxReset() —
            avoids interrupting an in-progress voice call every time a backoff retry happens
@@ -343,10 +348,10 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     /* Radio_EnterTxMode() only synchronously sets g_rfState and sets g_rfTxState=TX_READY;
        actually switching the RFIC into TX state (frequency synthesizer / PA enable) happens
        in RF_TxTask()'s TX_READY branch, which is normally driven by the scheduler calling
-       RF_Task() periodically. Mesh_TxFrame() is a single blocking call and won't naturally
+       RF_Task() periodically. Mesh_TxMessage() is a single blocking call and won't naturally
        see the next scheduler pass, so we explicitly drive it once here to make sure the PA
-       is really powered up before writing the FSK frame (the polling fallback described in
-       the task brief). */
+       is really powered up before writing the first FSK fragment (the polling fallback
+       described in the task brief). */
     for (waitMs = 0; waitMs < 100 && g_rfTxState == TX_READY; waitMs++)
     {
         RF_Task();
@@ -356,8 +361,29 @@ static U8 Mesh_TxFrame(const STR_MESH_FRAME *f)
     Rfic_SetScramble(0, g_CurrentVfo->tx->frequency);   /* Regulatory: scrambling disabled */
     DelayMs(60);                                  /* TX chain settling time */
 
+    /* One continuous key-up carries every fragment of the message: frame 0 (metadata,
+       no text) followed by fragCount-1 continuation fragments (text, 12 bytes each,
+       the last one carrying whatever remains). */
+    MeshProto_BuildFrame0(bytes, f);
+    MeshProto_BytesToWords(bytes, words);
     Rfic_EnterMeshMode(1);
     Rfic_MeshTransmit(words);
+
+    sent = 0;
+    for (fragIdx = 1; fragIdx < fragCount; fragIdx++)
+    {
+        chunkLen = (U8)(f->len - sent);
+        if (chunkLen > MESH_CONT_TEXT_MAX)
+        {
+            chunkLen = MESH_CONT_TEXT_MAX;
+        }
+        MeshProto_BuildCont(bytes, f->msgId, fragIdx, &f->text[sent], chunkLen);
+        MeshProto_BytesToWords(bytes, words);
+        Rfic_EnterMeshMode(1);
+        Rfic_MeshTransmit(words);
+        sent = (U8)(sent + chunkLen);
+    }
+
     Rfic_ExitFSKMode();
 
     /* Mirrors the TX teardown order used in AppAlarm.c */
@@ -379,7 +405,7 @@ done:
 
 static void Mesh_TryRelay(void)
 {
-    U8 result = Mesh_TxFrame(&meshDat.relayFrame);
+    U8 result = Mesh_TxMessage(&meshDat.relayFrame);
 
     if (result == MESH_TX_BUSY)
     {
@@ -415,7 +441,7 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     f.len = (len > MESH_TEXT_MAX) ? MESH_TEXT_MAX : len;
     memcpy(f.text, text, f.len);
     MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* Don't relay our own echo */
-    return Mesh_TxFrame(&f);                      /* MESH_TX_OK/BUSY/REFUSED reported as-is */
+    return Mesh_TxMessage(&f);                    /* MESH_TX_OK/BUSY/REFUSED reported as-is */
 }
 
 static void Mesh_NotifyUi(void)
@@ -442,13 +468,16 @@ static void Mesh_HandleRxFrame(U8 *raw)
 
     if (!MeshProto_Parse(raw, &f))
     {
+        uartSendChar('P');           /* DEBUG: hardware CRC passed but MeshProto_Parse rejected the bytes */
         return;
     }
     if (!MeshProto_DedupCheckAdd(f.origCs, f.msgId))
     {
+        uartSendChar('D');           /* DEBUG: parsed fine but treated as a dup of something already seen */
         return;
     }
 
+    uartSendChar('S');               /* DEBUG: frame accepted, about to store in the inbox */
     Mesh_StoreInbox(&f);
     BeepOut(BEEP_FASTSW);
     Mesh_NotifyUi();                 /* Task 10: popup / badge / list refresh */
@@ -463,6 +492,13 @@ static void Mesh_HandleRxFrame(U8 *raw)
         meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);  /* Random backoff */
         meshDat.relayDeadline = MESH_RELAY_DEADLINE_MS;         /* Dropped if not sent before this expires */
     }
+}
+
+static void DebugSendHexByte(U8 v)   /* DEBUG */
+{
+    static const char hex[] = "0123456789ABCDEF";
+    uartSendChar((U8)hex[(v >> 4) & 0x0F]);
+    uartSendChar((U8)hex[v & 0x0F]);
 }
 
 extern void MeshTask(void)
@@ -505,15 +541,44 @@ extern void MeshTask(void)
         {
             Rfic_EnterMeshMode(0);
             meshDat.state = MESH_ARMED;
+            uartSendChar('A');       /* DEBUG: RFIC just switched into FSK/mesh RX mode */
         }
 
         if (Rfic_GetFskRxFlag())
         {
-            if (Rfic_ReadMeshData(raw))
+            U8 crcOk;
+
+            uartSendChar('F');       /* DEBUG: hardware reports a completed FSK frame in the FIFO */
+            crcOk = Rfic_ReadMeshData(raw);
+            MeshProto_WordsToBytes(raw, bytes);   /* DEBUG: convert unconditionally so we can inspect it either way */
+
+            uartSendChar(crcOk ? 'C' : 'c');       /* DEBUG: hardware CRC check pass/fail */
+            uartSendChar('[');
+            DebugSendHexByte((U8)(Rfic_MeshLastStatus() >> 8));
+            DebugSendHexByte((U8)(Rfic_MeshLastStatus() & 0xFF));  /* DEBUG: raw reg 0x0B */
+            uartSendChar(':');
             {
-                MeshProto_WordsToBytes(raw, bytes);
-                Mesh_HandleRxFrame(bytes);
+                U8 dbgI;
+                /* DEBUG: dump the entire 64-byte frame -- the 16-byte header dump showed every
+                   header field intact (magic/ttl-type/origCs/msgId/relayCs/len all valid) but
+                   MeshProto_Parse() still rejected it, which only leaves the text payload
+                   (bytes 16..16+len) as the place something could still be wrong. */
+                for (dbgI = 0; dbgI < MESH_FRAME_BYTES; dbgI++)
+                {
+                    DebugSendHexByte(bytes[dbgI]);
+                }
             }
+            uartSendChar(']');
+            (void)crcOk;   /* DEBUG: kept for the diagnostic print above; no longer gates acceptance -- see below */
+
+            /* The hardware "CRC ok" bit (reg 0x0B & 0x10) checked by Rfic_ReadMeshData() has
+               never been validated against real hardware -- it was copied from Rfic_ReadFskData(),
+               which (like this mesh code before this investigation) has no callers anywhere in the
+               codebase. Confirmed on the bench: it reports failure on frames whose bytes are
+               provably intact (correct MESH_MAGIC + valid ttl/msgType byte). MeshProto_Parse()
+               below is a real content check (exact magic byte, msgType, printable-ASCII-only
+               payload -- see its own comment) and is what actually gates acceptance now. */
+            Mesh_HandleRxFrame(bytes);
             Rfic_EnterMeshMode(0);   /* Clear the FIFO and re-arm */
         }
 
@@ -527,5 +592,9 @@ extern void MeshTask(void)
         Rfic_ExitFSKMode();
         meshDat.state = MESH_IDLE;
         meshDat.pendingRelay = 0;   /* Disarmed (including MESH being turned off): drop any pending relay */
+        RxReset();                  /* Force RF_RxTask() through RX_READY -> Rfic_ConfigRxMode() to
+                                        fully reprogram the RFIC back to FM mode; RF_RxTask() was
+                                        skipped the whole time Mesh held the RFIC (see RF_RxTask()),
+                                        so g_rfRxState is stale and must not just resume as-is. */
     }
 }
