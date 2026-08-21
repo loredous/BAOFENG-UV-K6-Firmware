@@ -1272,13 +1272,16 @@ U8  Rfic_ReadFskData(U16 *pData)
 /*****************************************************************/
 /*                            MESH                              */
 /*****************************************************************/
-#define MESH_FRAME_BYTES_RF   64
-#define MESH_FRAME_WORDS_RF   32
+#define MESH_FRAME_BYTES_RF   16     /* the FD6818's real FSK FIFO depth -- confirmed by bench
+                                         testing; a 64-byte frame silently repeated its first
+                                         word after byte 16 on every reception */
+#define MESH_FRAME_WORDS_RF   8
 
 /****************************************************************************
 * Function: Rfic_EnterMeshMode
-* Purpose: Enter Mesh text-message FSK mode (fixed 64-byte frame). The flagTx
-*          parameter is kept for API symmetry.
+* Purpose: Enter Mesh text-message FSK mode (fixed 16-byte frame -- the
+*          FD6818's real FSK FIFO depth). The flagTx parameter is kept for
+*          API symmetry.
 ****************************************************************************/
 void Rfic_EnterMeshMode(U8 flagTx)
 {
@@ -1297,7 +1300,7 @@ void Rfic_EnterMeshMode(U8 flagTx)
 
 /****************************************************************************
 * Function: Rfic_MeshTransmit
-* Purpose: Transmit one 64-byte Mesh frame, blocks for about 520ms.
+* Purpose: Transmit one 16-byte Mesh fragment, blocks for about 150ms.
 ****************************************************************************/
 U8 Rfic_MeshTransmit(U16 *pData)
 {
@@ -1311,16 +1314,28 @@ U8 Rfic_MeshTransmit(U16 *pData)
     {
         Rfic_WriteWord(0x5F, pData[i]);
     }
+    /* Settle time between loading the FIFO and asserting fsk_tx_en, matching the
+       vendor's own Rfic_MDC1200ToneTx() (same chip, same FIFO-load-then-tx_en
+       sequence) -- missing here previously, which corrupted the sync word/early
+       bytes: the receiver still saw a complete-length frame (Rfic_GetFskRxFlag()
+       true) but its hardware CRC check always failed. */
+    DelayMs(20);
     Rfic_WriteWord(0x59, REG_59 | 0x0800);        /* fsk_tx_en */
-    DelayMs(520);                                 /* 64B*8bit/1200bps=427ms + preamble/sync margin */
+    DelayMs(150);                                 /* 16B*8bit/1200bps=107ms + preamble/sync margin */
     Rfic_WriteWord(0x59, REG_59);
     return 1;
 }
 
 /****************************************************************************
 * Function: Rfic_ReadMeshData
-* Purpose: Read one Mesh data frame; returns 1 when the hardware CRC check passes.
+* Purpose: Read one Mesh fragment. The return value (hardware CRC check bit)
+*          is unreliable -- confirmed on the bench to report failure on
+*          fragments whose bytes are provably intact -- and is not used for
+*          acceptance; see MeshProto_ParseFrame0()/MeshProto_ParseCont() in
+*          src/App/MeshProto.c for the real integrity check.
 ****************************************************************************/
+static U16 s_meshLastStatus;   /* DEBUG: raw reg 0x0B captured by the last Rfic_ReadMeshData() call */
+
 U8 Rfic_ReadMeshData(U16 *pData)
 {
     U8  i;
@@ -1333,11 +1348,17 @@ U8 Rfic_ReadMeshData(U16 *pData)
 
     Rfic_WriteWord(0x02, 0x0000);
     temp = Rfic_ReadWord(0x0B);
+    s_meshLastStatus = temp;      /* DEBUG: see Rfic_MeshLastStatus() */
     if (temp & 0x10)
     {
         return 1;
     }
     return 0;
+}
+
+U16 Rfic_MeshLastStatus(void)     /* DEBUG: raw reg 0x0B from the last Rfic_ReadMeshData() call */
+{
+    return s_meshLastStatus;
 }
 
 
