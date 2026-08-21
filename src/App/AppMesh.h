@@ -34,7 +34,7 @@ typedef struct
     U8  inboxCnt;
     U8  msgIdCtr;
     U8  pendingRelay;
-    U8  txInProgress;   /* 1 while Mesh_TxFrame() is keyed: suppresses ANI/PTT-ID tone burst */
+    U8  txInProgress;   /* 1 while Mesh_TxMessage() is keyed: suppresses ANI/PTT-ID tone burst */
     STR_MESH_FRAME relayFrame;
     U16 backoffTime;    /* ms, decremented in SysTickHandler */
     U16 relayDeadline;  /* ms, decremented in SysTickHandler; pendingRelay is dropped at 0 */
@@ -44,6 +44,12 @@ typedef struct
     U8  composeLastKey;
     U8  composeTapIdx;
     U16 composeTapTime; /* ms, decremented in SysTickHandler */
+    U8  rxActive;        /* 1 while a fragment reassembly is in progress */
+    STR_MESH_FRAME rxFrame;  /* ttl/origCs/msgId/relayCs from the in-progress frame 0; .text/.len
+                                 fill in as continuation fragments arrive */
+    U8  rxFragCount;     /* total fragments expected (frame 0 + continuation), from frame 0 */
+    U8  rxFragMask;      /* bit (fragIdx-1) set once that continuation fragment has been received */
+    U16 rxTimeout;       /* ms, decremented in SysTickHandler; reassembly abandoned at 0 */
 } STR_MESH;
 
 extern STR_MESH meshDat;

@@ -22,6 +22,10 @@ extern void SysTickHandler(void)
     {
         meshDat.composeTapTime--;
     }
+    if (meshDat.rxTimeout != 0)
+    {
+        meshDat.rxTimeout--;
+    }
 
     if(g_msCont >= 10)
     {
