@@ -19,50 +19,116 @@ static STR_MESH_FRAME mk(unsigned char ttl, const char *cs, unsigned char id, co
 int main(void)
 {
     unsigned char buf[MESH_FRAME_BYTES];
-    STR_MESH_FRAME f = mk(3, "N0CALL", 7, "HELLO MESH");
+    STR_MESH_FRAME f = mk(3, "N0CALL", 7, "HELLO MESH");   /* 10 chars -> 2 fragments */
     STR_MESH_FRAME g;
+    unsigned char fragCount;
 
-    /* round-trip */
-    MeshProto_Build(buf, &f);
+    /* fragment count: 1 (frame 0) + ceil(len/12) */
+    assert(MeshProto_FragCount(1) == 2);
+    assert(MeshProto_FragCount(12) == 2);
+    assert(MeshProto_FragCount(13) == 3);
+    assert(MeshProto_FragCount(24) == 3);
+    assert(MeshProto_FragCount(25) == 4);
+    assert(MeshProto_FragCount(36) == 4);
+    assert(MeshProto_FragCount(37) == 5);
+    assert(MeshProto_FragCount(48) == 5);
+
+    /* frame 0: round-trip */
+    MeshProto_BuildFrame0(buf, &f);
     assert(buf[0] == MESH_MAGIC);
     assert(buf[1] == ((3 << 4) | 0));
     assert(memcmp(&buf[2], "N0CALL", 6) == 0);
     assert(buf[8] == 7);
-    assert(buf[15] == 10);
-    assert(memcmp(&buf[16], "HELLO MESH", 10) == 0);
-    assert(buf[16 + 10] == 0);                 /* zero padding */
-    assert(MeshProto_Parse(buf, &g) == 1);
-    assert(g.ttl == 3 && g.msgId == 7 && g.len == 10);
-    assert(memcmp(g.text, "HELLO MESH", 10) == 0);
+    assert(memcmp(&buf[9], "N0CALL", 6) == 0);   /* relayCs defaults to origCs, per mk() */
+    assert(buf[15] == 2);                        /* fragCount for a 10-char message */
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 1);
+    assert(g.ttl == 3 && g.msgId == 7 && fragCount == 2);
+    assert(memcmp(g.origCs, "N0CALL", 6) == 0);
+    assert(memcmp(g.relayCs, "N0CALL", 6) == 0);
 
-    /* rejects */
+    /* frame 0: rejects */
     buf[0] = 0x55;
-    assert(MeshProto_Parse(buf, &g) == 0);     /* bad magic */
-    MeshProto_Build(buf, &f);
-    buf[15] = 49;
-    assert(MeshProto_Parse(buf, &g) == 0);     /* len > 48 */
-    MeshProto_Build(buf, &f);
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* bad magic */
+    MeshProto_BuildFrame0(buf, &f);
     buf[1] = (3 << 4) | 1;
-    assert(MeshProto_Parse(buf, &g) == 0);     /* reserved msgType */
-
-    /* over-the-air bytes must be printable ASCII (GB2312 lead bytes would
-       let LCD_DisplayText() run past the string terminator) */
-    MeshProto_Build(buf, &f);
-    buf[16 + 3] = 0xA1;
-    assert(MeshProto_Parse(buf, &g) == 0);     /* non-ASCII inside text */
-    MeshProto_Build(buf, &f);
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* reserved msgType */
+    MeshProto_BuildFrame0(buf, &f);
     buf[2 + 2] = 0xFF;
-    assert(MeshProto_Parse(buf, &g) == 0);     /* non-ASCII inside origCs */
-    MeshProto_Build(buf, &f);
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* non-ASCII inside origCs */
+    MeshProto_BuildFrame0(buf, &f);
     buf[9 + 5] = 0x00;
-    assert(MeshProto_Parse(buf, &g) == 0);     /* non-ASCII inside relayCs */
-    MeshProto_Build(buf, &f);
-    buf[16 + 10] = 0xA1;                       /* padding past len is not text */
-    assert(MeshProto_Parse(buf, &g) == 1);
-    MeshProto_Build(buf, &f);
-    assert(MeshProto_Parse(buf, &g) == 1);     /* all printable */
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* non-ASCII inside relayCs */
+    MeshProto_BuildFrame0(buf, &f);
+    buf[15] = 1;
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* fragCount below MESH_FRAGCOUNT_MIN */
+    MeshProto_BuildFrame0(buf, &f);
+    buf[15] = 6;
+    assert(MeshProto_ParseFrame0(buf, &g, &fragCount) == 0);   /* fragCount above MESH_FRAGCOUNT_MAX */
 
-    /* dedup: 16-entry ring keyed on (origCs, msgId) */
+    /* continuation fragment: round-trip (whole 10-char message fits in one) */
+    {
+        unsigned char rxMsgId, rxFragIdx, rxTextLen, rxText[MESH_CONT_TEXT_MAX];
+
+        MeshProto_BuildCont(buf, 7, 1, (const unsigned char *)"HELLO MESH", 10);
+        assert(buf[0] == MESH_MAGIC_CONT);
+        assert(buf[1] == 7);
+        assert(buf[2] == 1);
+        assert(buf[3] == 10);
+        assert(memcmp(&buf[4], "HELLO MESH", 10) == 0);
+        assert(buf[4 + 10] == 0);                  /* zero padding past textLen */
+
+        assert(MeshProto_ParseCont(buf, &rxMsgId, &rxFragIdx, rxText, &rxTextLen) == 1);
+        assert(rxMsgId == 7 && rxFragIdx == 1 && rxTextLen == 10);
+        assert(memcmp(rxText, "HELLO MESH", 10) == 0);
+    }
+
+    /* continuation fragment: rejects */
+    {
+        unsigned char rxMsgId, rxFragIdx, rxTextLen, rxText[MESH_CONT_TEXT_MAX];
+
+        MeshProto_BuildCont(buf, 7, 1, (const unsigned char *)"HELLO MESH", 10);
+        buf[0] = 0x55;
+        assert(MeshProto_ParseCont(buf, &rxMsgId, &rxFragIdx, rxText, &rxTextLen) == 0);  /* bad magic */
+
+        MeshProto_BuildCont(buf, 7, 1, (const unsigned char *)"HELLO MESH", 10);
+        buf[3] = MESH_CONT_TEXT_MAX + 1;
+        assert(MeshProto_ParseCont(buf, &rxMsgId, &rxFragIdx, rxText, &rxTextLen) == 0);  /* textLen too big */
+
+        MeshProto_BuildCont(buf, 7, 1, (const unsigned char *)"HELLO MESH", 10);
+        buf[4 + 3] = 0xA1;                          /* non-ASCII inside the valid text range */
+        assert(MeshProto_ParseCont(buf, &rxMsgId, &rxFragIdx, rxText, &rxTextLen) == 0);
+
+        MeshProto_BuildCont(buf, 7, 1, (const unsigned char *)"HELLO MESH", 10);
+        buf[4 + 10] = 0xA1;                         /* non-ASCII in the padding, past textLen -- ignored */
+        assert(MeshProto_ParseCont(buf, &rxMsgId, &rxFragIdx, rxText, &rxTextLen) == 1);
+    }
+
+    /* end-to-end: a 13-char message needs 3 fragments (frame 0 + two continuation) */
+    {
+        STR_MESH_FRAME big = mk(1, "K7ABC", 9, "0123456789ABC");   /* 13 chars */
+        unsigned char fbuf[MESH_FRAME_BYTES];
+        unsigned char cbuf1[MESH_FRAME_BYTES], cbuf2[MESH_FRAME_BYTES];
+        unsigned char fc, m1, i1, l1, t1[MESH_CONT_TEXT_MAX], m2, i2, l2, t2[MESH_CONT_TEXT_MAX];
+        unsigned char assembled[MESH_TEXT_MAX];
+
+        assert(MeshProto_FragCount(big.len) == 3);
+
+        MeshProto_BuildFrame0(fbuf, &big);
+        MeshProto_BuildCont(cbuf1, big.msgId, 1, big.text, MESH_CONT_TEXT_MAX);
+        MeshProto_BuildCont(cbuf2, big.msgId, 2, &big.text[MESH_CONT_TEXT_MAX], (unsigned char)(big.len - MESH_CONT_TEXT_MAX));
+
+        assert(MeshProto_ParseFrame0(fbuf, &g, &fc) == 1 && fc == 3);
+        assert(MeshProto_ParseCont(cbuf1, &m1, &i1, t1, &l1) == 1);
+        assert(MeshProto_ParseCont(cbuf2, &m2, &i2, t2, &l2) == 1);
+        assert(m1 == big.msgId && i1 == 1 && l1 == MESH_CONT_TEXT_MAX);
+        assert(m2 == big.msgId && i2 == 2 && l2 == big.len - MESH_CONT_TEXT_MAX);
+
+        memcpy(&assembled[0], t1, l1);
+        memcpy(&assembled[l1], t2, l2);
+        assert(memcmp(assembled, "0123456789ABC", 13) == 0);
+    }
+
+    /* dedup: 16-entry ring keyed on (origCs, msgId) -- unchanged by the frame format change */
     MeshProto_DedupReset();
     assert(MeshProto_DedupCheckAdd(f.origCs, 7) == 1);
     assert(MeshProto_DedupCheckAdd(f.origCs, 7) == 0);
@@ -74,14 +140,14 @@ int main(void)
         assert(MeshProto_DedupCheckAdd(f.origCs, 7) == 1);  /* evicted, counts as new again */
     }
 
-    /* callsign validity */
+    /* callsign validity -- unchanged */
     assert(MeshProto_CallsignValid((unsigned char *)"N0CALL") == 1);
     assert(MeshProto_CallsignValid((unsigned char *)"      ") == 0);
     assert(MeshProto_CallsignValid((unsigned char *)"\xFF\xFF\xFF\xFF\xFF\xFF") == 0);
 
-    /* word packing round-trip */
+    /* word packing round-trip, now over a 16-byte/8-word fragment */
     { unsigned short w[MESH_FRAME_WORDS]; unsigned char b2[MESH_FRAME_BYTES];
-      MeshProto_Build(buf, &f);
+      MeshProto_BuildFrame0(buf, &f);
       MeshProto_BytesToWords(buf, w);
       assert(w[0] == (unsigned short)((MESH_MAGIC << 8) | buf[1]));
       MeshProto_WordsToBytes(w, b2);

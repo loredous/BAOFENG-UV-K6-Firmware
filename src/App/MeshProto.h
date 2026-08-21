@@ -3,12 +3,16 @@
 /* Self-contained on purpose: compiles on host gcc for unit tests and on
    target. Uses plain C types instead of the U8 aliases for that reason. */
 
-#define MESH_MAGIC        0xB6
-#define MESH_TEXT_MAX     48
-#define MESH_FRAME_BYTES  64
-#define MESH_FRAME_WORDS  32
-#define MESH_CS_LEN       6
-#define MESH_DEDUP_SIZE   16
+#define MESH_MAGIC          0xB6   /* frame 0 (metadata fragment) */
+#define MESH_MAGIC_CONT     0xB7   /* continuation fragment (text) */
+#define MESH_TEXT_MAX       48     /* max message text length, unchanged from the original design */
+#define MESH_CONT_TEXT_MAX  12     /* text bytes carried per continuation fragment */
+#define MESH_FRAME_BYTES    16     /* one physical fragment == the FD6818's real FSK FIFO depth */
+#define MESH_FRAME_WORDS    8
+#define MESH_CS_LEN         6
+#define MESH_DEDUP_SIZE     16
+#define MESH_FRAGCOUNT_MIN  2      /* frame 0 + at least one continuation fragment */
+#define MESH_FRAGCOUNT_MAX  5      /* frame 0 + ceil(MESH_TEXT_MAX / MESH_CONT_TEXT_MAX) */
 
 typedef struct
 {
@@ -17,16 +21,26 @@ typedef struct
     unsigned char origCs[MESH_CS_LEN];
     unsigned char msgId;
     unsigned char relayCs[MESH_CS_LEN];
-    unsigned char len;              /* 0-48 */
+    unsigned char len;              /* 0-48; total text length -- meaningful on a fully-built or
+                                        fully-reassembled frame, not on an in-progress reassembly */
     unsigned char text[MESH_TEXT_MAX];
 } STR_MESH_FRAME;
 
-extern void          MeshProto_Build(unsigned char *out64, const STR_MESH_FRAME *f);
-extern unsigned char MeshProto_Parse(const unsigned char *in64, STR_MESH_FRAME *f);
+/* Number of fragments (including frame 0) needed to carry `len` bytes of text. */
+extern unsigned char MeshProto_FragCount(unsigned char len);
+
+/* Frame 0 (metadata): magic/ttl/msgType/origCs/msgId/relayCs/fragCount. Carries no text. */
+extern void          MeshProto_BuildFrame0(unsigned char *out16, const STR_MESH_FRAME *f);
+extern unsigned char MeshProto_ParseFrame0(const unsigned char *in16, STR_MESH_FRAME *f, unsigned char *fragCount);
+
+/* Continuation fragment: magic/msgId/fragIdx/textLen/text (up to MESH_CONT_TEXT_MAX bytes). */
+extern void          MeshProto_BuildCont(unsigned char *out16, unsigned char msgId, unsigned char fragIdx, const unsigned char *text, unsigned char textLen);
+extern unsigned char MeshProto_ParseCont(const unsigned char *in16, unsigned char *msgId, unsigned char *fragIdx, unsigned char *text, unsigned char *textLen);
+
 extern unsigned char MeshProto_DedupCheckAdd(const unsigned char *origCs, unsigned char msgId);
 extern void          MeshProto_DedupReset(void);
 extern unsigned char MeshProto_CallsignValid(const unsigned char *cs);
-extern void          MeshProto_BytesToWords(const unsigned char *in64, unsigned short *out32);
-extern void          MeshProto_WordsToBytes(const unsigned short *in32, unsigned char *out64);
+extern void          MeshProto_BytesToWords(const unsigned char *in16, unsigned short *out8);
+extern void          MeshProto_WordsToBytes(const unsigned short *in8, unsigned char *out16);
 
 #endif
