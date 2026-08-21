@@ -14,6 +14,7 @@ extern void Mesh_EnterMode(void)
     DualStandbyWorkOFF();
     meshDat.popupTime = 0;      /* Defensive cleanup: avoid a leftover main-screen popup timer firing later by mistake */
     meshDat.pendingRelay = 0;   /* Drop any relay still unsent when entering */
+    meshDat.rxActive = 0;       /* Drop any in-progress reassembly when entering */
     g_sysRunPara.sysRunMode = MODE_MESH;
     meshDat.uiScreen = MESHUI_INBOX;
     meshDat.cursor = 0;
@@ -98,6 +99,8 @@ static const char tapPunct[] = ".,?!/-+";
 
 #define COMPOSE_TAP_MS  2000
 #define MESH_RELAY_DEADLINE_MS  3000    /* Max lifetime of a queued relay before it's dropped */
+#define MESH_RX_TIMEOUT_MS      2000    /* Max time to wait for the rest of a message's fragments
+                                            before abandoning an in-progress reassembly */
 
 extern void Mesh_ComposeStart(void)
 {
@@ -462,43 +465,97 @@ static void Mesh_NotifyUi(void)
     DisplayStateBar();          /* Redraw and push the status bar, to refresh the unread badge */
 }
 
-static void Mesh_HandleRxFrame(U8 *raw)
+static void Mesh_RxAbort(void)
 {
-    STR_MESH_FRAME f;
+    meshDat.rxActive = 0;
+    meshDat.rxFragMask = 0;
+    meshDat.rxTimeout = 0;
+}
 
-    if (!MeshProto_Parse(raw, &f))
+static void Mesh_HandleReassembled(const STR_MESH_FRAME *f)
+{
+    STR_MESH_FRAME relay;
+
+    if (!MeshProto_DedupCheckAdd(f->origCs, f->msgId))
     {
-        uartSendChar('P');           /* DEBUG: hardware CRC passed but MeshProto_Parse rejected the bytes */
         return;
     }
-    if (!MeshProto_DedupCheckAdd(f.origCs, f.msgId))
-    {
-        uartSendChar('D');           /* DEBUG: parsed fine but treated as a dup of something already seen */
-        return;
-    }
 
-    uartSendChar('S');               /* DEBUG: frame accepted, about to store in the inbox */
-    Mesh_StoreInbox(&f);
+    Mesh_StoreInbox(f);
     BeepOut(BEEP_FASTSW);
     Mesh_NotifyUi();                 /* Task 10: popup / badge / list refresh */
 
     /* Relay: TTL>0 and this radio's callsign is valid */
-    if (f.ttl > 0 && MeshProto_CallsignValid(g_radioInform.meshCallsign))
+    if (f->ttl > 0 && MeshProto_CallsignValid(g_radioInform.meshCallsign))
     {
-        f.ttl--;
-        memcpy(f.relayCs, g_radioInform.meshCallsign, 6);
-        meshDat.relayFrame = f;
+        relay = *f;
+        relay.ttl--;
+        memcpy(relay.relayCs, g_radioInform.meshCallsign, 6);
+        meshDat.relayFrame = relay;
         meshDat.pendingRelay = 1;
         meshDat.backoffTime = 200 + (U16)(SysTick->VAL % 600);  /* Random backoff */
         meshDat.relayDeadline = MESH_RELAY_DEADLINE_MS;         /* Dropped if not sent before this expires */
     }
 }
 
-static void DebugSendHexByte(U8 v)   /* DEBUG */
+static void Mesh_HandleFrame0(const U8 *bytes)
 {
-    static const char hex[] = "0123456789ABCDEF";
-    uartSendChar((U8)hex[(v >> 4) & 0x0F]);
-    uartSendChar((U8)hex[v & 0x0F]);
+    STR_MESH_FRAME f;
+    U8 fragCount;
+
+    if (!MeshProto_ParseFrame0(bytes, &f, &fragCount))
+    {
+        return;
+    }
+    /* A new frame 0 always starts a fresh reassembly, discarding whatever partial
+       reassembly (if any) was already in progress. */
+    meshDat.rxFrame = f;
+    meshDat.rxFrame.len = 0;
+    meshDat.rxFragCount = fragCount;
+    meshDat.rxFragMask = 0;
+    meshDat.rxActive = 1;
+    meshDat.rxTimeout = MESH_RX_TIMEOUT_MS;
+    uartSendChar('0');           /* DEBUG: frame 0 accepted, reassembly (re)started -- remove once
+                                     this design is confirmed working on hardware */
+}
+
+static void Mesh_HandleContFrame(const U8 *bytes)
+{
+    U8 msgId, fragIdx, textLen;
+    U8 text[MESH_CONT_TEXT_MAX];
+    U8 bit;
+
+    if (!MeshProto_ParseCont(bytes, &msgId, &fragIdx, text, &textLen))
+    {
+        return;
+    }
+    if (!meshDat.rxActive || msgId != meshDat.rxFrame.msgId)
+    {
+        return;                       /* doesn't belong to the reassembly currently in progress */
+    }
+    if (fragIdx < 1 || fragIdx >= meshDat.rxFragCount)
+    {
+        return;
+    }
+    bit = (U8)(1u << (fragIdx - 1));
+    if (meshDat.rxFragMask & bit)
+    {
+        return;                       /* duplicate, already have this fragment */
+    }
+
+    memcpy(&meshDat.rxFrame.text[(fragIdx - 1) * MESH_CONT_TEXT_MAX], text, textLen);
+    meshDat.rxFrame.len = (U8)(meshDat.rxFrame.len + textLen);
+    meshDat.rxFragMask |= bit;
+    meshDat.rxTimeout = MESH_RX_TIMEOUT_MS;
+    uartSendChar('c');           /* DEBUG: continuation fragment accepted -- remove once this
+                                     design is confirmed working on hardware */
+
+    if (meshDat.rxFragMask == (U8)((1u << (meshDat.rxFragCount - 1)) - 1))
+    {
+        uartSendChar('R');       /* DEBUG: all fragments present -- remove once confirmed working */
+        Mesh_HandleReassembled(&meshDat.rxFrame);
+        Mesh_RxAbort();
+    }
 }
 
 extern void MeshTask(void)
@@ -535,51 +592,39 @@ extern void MeshTask(void)
         meshDat.pendingRelay = 0;
     }
 
+    /* Reassembly abandoned: a fragment was lost, or the transmission ended early.
+       Silently drop the partial message -- best-effort, no ack, matching the
+       existing behavior for a single lost frame (see the design doc). */
+    if (meshDat.rxActive && meshDat.rxTimeout == 0)
+    {
+        uartSendChar('T');       /* DEBUG: reassembly timed out -- remove once confirmed working */
+        Mesh_RxAbort();
+    }
+
     if (MeshRxAllowed())
     {
         if (meshDat.state != MESH_ARMED)
         {
             Rfic_EnterMeshMode(0);
             meshDat.state = MESH_ARMED;
-            uartSendChar('A');       /* DEBUG: RFIC just switched into FSK/mesh RX mode */
         }
 
         if (Rfic_GetFskRxFlag())
         {
-            U8 crcOk;
+            Rfic_ReadMeshData(raw);   /* Return value (hardware "CRC" bit) is unreliable -- see
+                                          MeshProto_ParseFrame0()/MeshProto_ParseCont(), the real
+                                          integrity check */
+            MeshProto_WordsToBytes(raw, bytes);
 
-            uartSendChar('F');       /* DEBUG: hardware reports a completed FSK frame in the FIFO */
-            crcOk = Rfic_ReadMeshData(raw);
-            MeshProto_WordsToBytes(raw, bytes);   /* DEBUG: convert unconditionally so we can inspect it either way */
-
-            uartSendChar(crcOk ? 'C' : 'c');       /* DEBUG: hardware CRC check pass/fail */
-            uartSendChar('[');
-            DebugSendHexByte((U8)(Rfic_MeshLastStatus() >> 8));
-            DebugSendHexByte((U8)(Rfic_MeshLastStatus() & 0xFF));  /* DEBUG: raw reg 0x0B */
-            uartSendChar(':');
+            if (bytes[0] == MESH_MAGIC)
             {
-                U8 dbgI;
-                /* DEBUG: dump the entire 64-byte frame -- the 16-byte header dump showed every
-                   header field intact (magic/ttl-type/origCs/msgId/relayCs/len all valid) but
-                   MeshProto_Parse() still rejected it, which only leaves the text payload
-                   (bytes 16..16+len) as the place something could still be wrong. */
-                for (dbgI = 0; dbgI < MESH_FRAME_BYTES; dbgI++)
-                {
-                    DebugSendHexByte(bytes[dbgI]);
-                }
+                Mesh_HandleFrame0(bytes);
             }
-            uartSendChar(']');
-            (void)crcOk;   /* DEBUG: kept for the diagnostic print above; no longer gates acceptance -- see below */
-
-            /* The hardware "CRC ok" bit (reg 0x0B & 0x10) checked by Rfic_ReadMeshData() has
-               never been validated against real hardware -- it was copied from Rfic_ReadFskData(),
-               which (like this mesh code before this investigation) has no callers anywhere in the
-               codebase. Confirmed on the bench: it reports failure on frames whose bytes are
-               provably intact (correct MESH_MAGIC + valid ttl/msgType byte). MeshProto_Parse()
-               below is a real content check (exact magic byte, msgType, printable-ASCII-only
-               payload -- see its own comment) and is what actually gates acceptance now. */
-            Mesh_HandleRxFrame(bytes);
-            Rfic_EnterMeshMode(0);   /* Clear the FIFO and re-arm */
+            else if (bytes[0] == MESH_MAGIC_CONT)
+            {
+                Mesh_HandleContFrame(bytes);
+            }
+            Rfic_EnterMeshMode(0);   /* Clear the FIFO and re-arm for the next fragment */
         }
 
         if (meshDat.pendingRelay && meshDat.backoffTime == 0)
@@ -592,6 +637,7 @@ extern void MeshTask(void)
         Rfic_ExitFSKMode();
         meshDat.state = MESH_IDLE;
         meshDat.pendingRelay = 0;   /* Disarmed (including MESH being turned off): drop any pending relay */
+        Mesh_RxAbort();             /* Any in-progress reassembly can't continue without RX */
         RxReset();                  /* Force RF_RxTask() through RX_READY -> Rfic_ConfigRxMode() to
                                         fully reprogram the RFIC back to FM mode; RF_RxTask() was
                                         skipped the whole time Mesh held the RFIC (see RF_RxTask()),
