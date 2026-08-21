@@ -103,6 +103,28 @@ int main(void)
         assert(MeshProto_ParseCont(buf, &rxMsgId, &rxFragIdx, rxText, &rxTextLen) == 1);
     }
 
+    /* ACK frame: round-trip and rejects */
+    {
+        unsigned char rxOrigCs[MESH_CS_LEN], rxMsgId;
+
+        MeshProto_BuildAck(buf, (const unsigned char *)"N0CALL", 7);
+        assert(buf[0] == MESH_MAGIC_ACK);
+        assert(buf[1] == 7);
+        assert(memcmp(&buf[2], "N0CALL", 6) == 0);
+        assert(buf[8] == 0 && buf[15] == 0);        /* reserved bytes zero-padded */
+
+        assert(MeshProto_ParseAck(buf, rxOrigCs, &rxMsgId) == 1);
+        assert(rxMsgId == 7);
+        assert(memcmp(rxOrigCs, "N0CALL", 6) == 0);
+
+        buf[0] = 0x55;
+        assert(MeshProto_ParseAck(buf, rxOrigCs, &rxMsgId) == 0);   /* bad magic */
+
+        MeshProto_BuildAck(buf, (const unsigned char *)"N0CALL", 7);
+        buf[2 + 2] = 0xFF;
+        assert(MeshProto_ParseAck(buf, rxOrigCs, &rxMsgId) == 0);   /* non-ASCII inside origCs */
+    }
+
     /* end-to-end: a 13-char message needs 3 fragments (frame 0 + two continuation) */
     {
         STR_MESH_FRAME big = mk(1, "K7ABC", 9, "0123456789ABC");   /* 13 chars */

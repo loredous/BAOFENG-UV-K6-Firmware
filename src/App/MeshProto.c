@@ -86,6 +86,28 @@ extern unsigned char MeshProto_ParseCont(const unsigned char *in16, unsigned cha
     return 1;
 }
 
+extern void MeshProto_BuildAck(unsigned char *out16, const unsigned char *origCs, unsigned char msgId)
+{
+    unsigned char i;
+    out16[0] = MESH_MAGIC_ACK;
+    out16[1] = msgId;
+    copy6(&out16[2], origCs);
+    for (i = 8; i < MESH_FRAME_BYTES; i++) out16[i] = 0;
+}
+
+extern unsigned char MeshProto_ParseAck(const unsigned char *in16, unsigned char *origCs, unsigned char *msgId)
+{
+    unsigned char i;
+    if (in16[0] != MESH_MAGIC_ACK) return 0;
+    for (i = 0; i < MESH_CS_LEN; i++)
+    {
+        if (!printable(in16[2 + i])) return 0;
+    }
+    *msgId = in16[1];
+    copy6(origCs, &in16[2]);
+    return 1;
+}
+
 extern unsigned char MeshProto_DedupCheckAdd(const unsigned char *origCs, unsigned char msgId)
 {
     unsigned char i;

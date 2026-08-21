@@ -5,6 +5,7 @@
 
 #define MESH_MAGIC          0xB6   /* frame 0 (metadata fragment) */
 #define MESH_MAGIC_CONT     0xB7   /* continuation fragment (text) */
+#define MESH_MAGIC_ACK      0xB8   /* delivery ACK: single fragment, direct-hop only (no relay/TTL) */
 #define MESH_TEXT_MAX       252    /* max message text length: 21 continuation fragments x
                                        MESH_CONT_TEXT_MAX, the closest whole-fragment count to 256 */
 #define MESH_CONT_TEXT_MAX  12     /* text bytes carried per continuation fragment */
@@ -39,6 +40,11 @@ extern unsigned char MeshProto_ParseFrame0(const unsigned char *in16, STR_MESH_F
 /* Continuation fragment: magic/msgId/fragIdx/textLen/text (up to MESH_CONT_TEXT_MAX bytes). */
 extern void          MeshProto_BuildCont(unsigned char *out16, unsigned char msgId, unsigned char fragIdx, const unsigned char *text, unsigned char textLen);
 extern unsigned char MeshProto_ParseCont(const unsigned char *in16, unsigned char *msgId, unsigned char *fragIdx, unsigned char *text, unsigned char *textLen);
+
+/* Delivery ACK: magic/msgId/origCs of the message being acknowledged. Single 16-byte
+   fragment, no relay/TTL -- see docs/superpowers/specs/2026-08-21-mesh-ack-retry-design.md. */
+extern void          MeshProto_BuildAck(unsigned char *out16, const unsigned char *origCs, unsigned char msgId);
+extern unsigned char MeshProto_ParseAck(const unsigned char *in16, unsigned char *origCs, unsigned char *msgId);
 
 extern unsigned char MeshProto_DedupCheckAdd(const unsigned char *origCs, unsigned char msgId);
 extern void          MeshProto_DedupReset(void);
