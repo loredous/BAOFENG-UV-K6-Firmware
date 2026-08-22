@@ -159,6 +159,30 @@ extern void MeshProto_DedupReset(void)
     dedupCount = 0;
 }
 
+static STR_DEDUP_ENTRY beaconDedupRing[MESH_DEDUP_SIZE];
+static unsigned char beaconDedupHead = 0;
+static unsigned char beaconDedupCount = 0;
+
+extern unsigned char MeshProto_BeaconDedupCheckAdd(const unsigned char *origCs, unsigned char msgId)
+{
+    unsigned char i;
+    for (i = 0; i < beaconDedupCount; i++)
+    {
+        if (beaconDedupRing[i].id == msgId && same6(beaconDedupRing[i].cs, origCs)) return 0;
+    }
+    copy6(beaconDedupRing[beaconDedupHead].cs, origCs);
+    beaconDedupRing[beaconDedupHead].id = msgId;
+    beaconDedupHead = (unsigned char)((beaconDedupHead + 1) % MESH_DEDUP_SIZE);
+    if (beaconDedupCount < MESH_DEDUP_SIZE) beaconDedupCount++;
+    return 1;
+}
+
+extern void MeshProto_BeaconDedupReset(void)
+{
+    beaconDedupHead = 0;
+    beaconDedupCount = 0;
+}
+
 extern unsigned char MeshProto_CallsignValid(const unsigned char *cs)
 {
     unsigned char c = cs[0];

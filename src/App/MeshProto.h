@@ -56,6 +56,10 @@ extern unsigned char MeshProto_ParseBeacon(const unsigned char *in16, unsigned c
 
 extern unsigned char MeshProto_DedupCheckAdd(const unsigned char *origCs, unsigned char msgId);
 extern void          MeshProto_DedupReset(void);
+/* Separate dedup ring from the message one above, so a busy beacon interval
+   can't evict message-dedup entries (and vice versa). */
+extern unsigned char MeshProto_BeaconDedupCheckAdd(const unsigned char *origCs, unsigned char msgId);
+extern void          MeshProto_BeaconDedupReset(void);
 extern unsigned char MeshProto_CallsignValid(const unsigned char *cs);
 extern void          MeshProto_BytesToWords(const unsigned char *in16, unsigned short *out8);
 extern void          MeshProto_WordsToBytes(const unsigned short *in8, unsigned char *out16);

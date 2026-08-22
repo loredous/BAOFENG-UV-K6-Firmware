@@ -196,6 +196,25 @@ int main(void)
         assert(MeshProto_DedupCheckAdd(f.origCs, 7) == 1);  /* evicted, counts as new again */
     }
 
+    /* beacon dedup: separate ring from the message dedup ring */
+    {
+        unsigned char cs1[6], cs2[6];
+        memset(cs1, ' ', 6); memcpy(cs1, "N0CALL", 6);
+        memset(cs2, ' ', 6); memcpy(cs2, "N1CALL", 6);
+
+        MeshProto_BeaconDedupReset();
+        assert(MeshProto_BeaconDedupCheckAdd(cs1, 1) == 1);   /* first time: accept */
+        assert(MeshProto_BeaconDedupCheckAdd(cs1, 1) == 0);   /* repeat: reject */
+        assert(MeshProto_BeaconDedupCheckAdd(cs1, 2) == 1);   /* new msgId, same station: accept */
+        assert(MeshProto_BeaconDedupCheckAdd(cs2, 1) == 1);   /* new station, same msgId: accept */
+
+        /* Message dedup (origCs, msgId)=(cs1,1) was NOT consumed above -- the two
+           rings are independent, so it's still fresh here. */
+        assert(MeshProto_DedupCheckAdd(cs1, 1) == 1);
+
+        printf("beacon dedup: OK\n");
+    }
+
     /* callsign validity -- unchanged */
     assert(MeshProto_CallsignValid((unsigned char *)"N0CALL") == 1);
     assert(MeshProto_CallsignValid((unsigned char *)"      ") == 0);
