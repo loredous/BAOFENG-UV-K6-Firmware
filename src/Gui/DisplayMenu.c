@@ -68,6 +68,7 @@ const STR_MENU_ITEM MenuList[] =
     {vo_Null,    "MESH TTL","MESH TTL"},
     {vo_Null,    "MESH VFO","MESH VFO"},
     {vo_Null,    "MESH CALLSIGN","MESH CALLSIGN"},
+    {vo_Null,    "MESH BEACON","MESH BEACON"},
     {vo_Null,    "VERSION","∞Ê±æ–≈œ¢"},
 };
 
@@ -824,6 +825,12 @@ extern void Menu_GetSubItemString(U8 menuIndex)
             {
                 const char *vfoStr[3] = {"ACTIVE", "A", "B"};
                 sprintf(disBuf, "%s", vfoStr[g_menuInfo.selectedItem]);
+                break;
+            }
+            case S_MESHBEACON:
+            {
+                const char *beaconStr[4] = {"OFF", "150S", "300S", "600S"};
+                sprintf(disBuf, "%s", beaconStr[g_menuInfo.selectedItem]);
                 break;
             }
             case S_MESHCS:

@@ -333,6 +333,10 @@ extern void Menu_GetSubItemPara(U8 menuIndex)
             g_menuInfo.selectedItem = sel;
             break;
         }
+        case S_MESHBEACON:
+            g_menuInfo.subMaxItem = 4;
+            g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 6) & 0x03;
+            break;
         case S_MESHCS:
             g_menuInfo.inputMode = MENU_ONE_CHAR;
             g_inputbuf.maxLen = 6;
@@ -1392,6 +1396,9 @@ extern void Menu_SaveSelectItem(U8 menuIndex)
             break;
         case S_MESHVFO:
             g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x06) | ((g_menuInfo.selectedItem & 0x03) << 1);
+            break;
+        case S_MESHBEACON:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0xC0) | ((g_menuInfo.selectedItem & 0x03) << 6);
             break;
         case S_MESHCS:
         {

@@ -236,7 +236,7 @@ extern void ResetRadioFunData(void)
     memcpy((U8  *)&g_radioInform.sqlLevel,RADIO_INFORM_DEFAULT, sizeof(STR_RADIOINFORM));
     memset(powerOnMsg,0xFF,16);
     memset(g_radioInform.meshCallsign, ' ', 6);
-    g_radioInform.meshCfg = (3 << 3);   /* mesh off, VFO Active, TTL 3 */
+    g_radioInform.meshCfg = (3 << 3) | (2 << 6);   /* mesh off, VFO Active, TTL 3, beacon 300s */
 
     Flash_SaveRadioImfosData();
 
