@@ -651,6 +651,36 @@ static void Mesh_TryRelay(void)
     }
 }
 
+/* Forwards a beacon this radio received and queued to relay. Mirrors
+   Mesh_TryRelay()'s exact busy/backoff-vs-done logic. */
+static void Mesh_TryRelayBeacon(void)
+{
+    U8  bytes[MESH_FRAME_BYTES];
+    U16 words[MESH_FRAME_WORDS];
+    U8  savedSwitchAB;
+    U8  result;
+
+    result = MeshTxBegin(&savedSwitchAB);
+    if (result == MESH_TX_OK)
+    {
+        MeshProto_BuildBeacon(bytes, meshDat.beaconRelayOrigCs, meshDat.beaconRelayMsgId,
+                               meshDat.beaconRelayTtl, meshDat.beaconRelayFreq);
+        MeshProto_BytesToWords(bytes, words);
+        Rfic_EnterMeshMode(1);
+        Rfic_MeshTransmit(words);
+    }
+    MeshTxEnd(savedSwitchAB, result);
+
+    if (result == MESH_TX_BUSY)
+    {
+        meshDat.beaconRelayBackoff = 200 + (U16)(SysTick->VAL % 600);
+    }
+    else
+    {
+        meshDat.pendingBeaconRelay = 0;
+    }
+}
+
 /* text/len is always meshDat.composeBuf/meshDat.composeLen in practice (the only caller,
    KeyProcess_MeshCompose(), passes them directly) -- on a successful send this is relied
    on by Mesh_SendRetryOrFail(), which rebuilds a retransmit frame straight from
@@ -1066,6 +1096,11 @@ extern void MeshTask(void)
         if (meshDat.pendingRelay && meshDat.backoffTime == 0)
         {
             Mesh_TryRelay();         /* Task 7 */
+        }
+
+        if (meshDat.pendingBeaconRelay && meshDat.beaconRelayBackoff == 0)
+        {
+            Mesh_TryRelayBeacon();
         }
 
         if (meshDat.pendingAck && meshDat.ackBackoff == 0)
