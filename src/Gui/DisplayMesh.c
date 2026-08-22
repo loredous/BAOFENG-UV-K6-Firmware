@@ -13,7 +13,7 @@ extern void DisplayMeshInbox(void)
     if (meshDat.inboxCnt == 0)
     {
         LCD_DisplayText(26, 25, (U8 *)"NO MESSAGES", FONTSIZE_12x12, LCD_DIS_NORMAL);
-        DisplayMeshHint("* TO COMPOSE");
+        DisplayMeshHint("* MSG  # BEACON");
         LCD_UpdateWorkAre();
         return;
     }
@@ -42,7 +42,67 @@ extern void DisplayMeshInbox(void)
         LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12,
                         (idx == meshDat.cursor) ? LCD_DIS_INVERT : LCD_DIS_NORMAL);
     }
-    DisplayMeshHint("* TO COMPOSE");
+    DisplayMeshHint("* MSG  # BEACON");
+    LCD_UpdateWorkAre();
+}
+
+/* Age formatting: compact to at most 3 chars so a full row (6-char callsign +
+   space + 9-char freq + space + age) stays within the ~20-char single-line
+   budget the inbox preview already works within. Hours are capped at 99. */
+static void MeshBeaconAgeStr(char *out, U32 ageSec)
+{
+    if (ageSec < 60)
+    {
+        sprintf(out, "%lus", (unsigned long)ageSec);
+    }
+    else if (ageSec < 3600)
+    {
+        sprintf(out, "%lum", (unsigned long)(ageSec / 60));
+    }
+    else
+    {
+        U32 hours = ageSec / 3600;
+        if (hours > 99) hours = 99;
+        sprintf(out, "%luh", (unsigned long)hours);
+    }
+}
+
+extern void DisplayMeshBeacons(void)
+{
+    U8 row, idx, y;
+    char line[24];
+    char ageStr[4];
+    U32 ageSec;
+
+    LCD_ClearWorkArea();
+    if (meshBeaconCnt == 0)
+    {
+        LCD_DisplayText(26, 20, (U8 *)"NO BEACONS", FONTSIZE_12x12, LCD_DIS_NORMAL);
+        LCD_UpdateWorkAre();
+        return;
+    }
+
+    for (row = 0; row < 3; row++)
+    {
+        idx = (U8)((meshDat.beaconCursor / 3) * 3 + row);
+        if (idx >= meshBeaconCnt)
+        {
+            break;
+        }
+        y = (U8)(14 + row * 12);
+
+        ageSec = (meshDat.uptimeHalfSec - meshBeacons[idx].heardAtHalfSec) / 2;
+        MeshBeaconAgeStr(ageStr, ageSec);
+
+        sprintf(line, "%.6s %03lu.%05lu %s",
+                meshBeacons[idx].origCs,
+                (unsigned long)(meshBeacons[idx].freq / 100000),
+                (unsigned long)(meshBeacons[idx].freq % 100000),
+                ageStr);
+
+        LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12,
+                        (idx == meshDat.beaconCursor) ? LCD_DIS_INVERT : LCD_DIS_NORMAL);
+    }
     LCD_UpdateWorkAre();
 }
 

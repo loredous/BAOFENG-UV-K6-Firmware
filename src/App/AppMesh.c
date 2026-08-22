@@ -118,6 +118,11 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                 meshDat.readScroll--;
                 DisplayMeshRead();
             }
+            else if (meshDat.uiScreen == MESHUI_BEACONS && meshDat.beaconCursor > 0)
+            {
+                meshDat.beaconCursor--;
+                DisplayMeshBeacons();
+            }
             break;
         case KEYID_DOWN:
             if (meshDat.uiScreen == MESHUI_INBOX && meshDat.cursor + 1 < meshDat.inboxCnt)
@@ -129,6 +134,11 @@ extern void KeyProcess_Mesh(U8 keyEvent)
             {
                 meshDat.readScroll++;
                 DisplayMeshRead();
+            }
+            else if (meshDat.uiScreen == MESHUI_BEACONS && (U8)(meshDat.beaconCursor + 1) < meshBeaconCnt)
+            {
+                meshDat.beaconCursor++;
+                DisplayMeshBeacons();
             }
             break;
         case KEYID_MENU:
@@ -153,8 +163,16 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                 Mesh_ComposeStart();         /* Task 9 */
             }
             break;
+        case KEYID_WELL:                     /* # = view beacon roster */
+            if (meshDat.uiScreen == MESHUI_INBOX)
+            {
+                meshDat.uiScreen = MESHUI_BEACONS;
+                meshDat.beaconCursor = 0;
+                DisplayMeshBeacons();
+            }
+            break;
         case KEYID_EXIT:
-            if (meshDat.uiScreen == MESHUI_READ)
+            if (meshDat.uiScreen == MESHUI_READ || meshDat.uiScreen == MESHUI_BEACONS)
             {
                 meshDat.uiScreen = MESHUI_INBOX;
                 DisplayMeshInbox();
@@ -930,6 +948,11 @@ static void Mesh_HandleBeacon(const U8 *bytes)
     }
 
     Mesh_StoreBeacon(origCs, freq);
+
+    if (g_sysRunPara.sysRunMode == MODE_MESH && meshDat.uiScreen == MESHUI_BEACONS)
+    {
+        DisplayMeshBeacons();
+    }
 
     if (ttl > 0 && MeshProto_CallsignValid(g_radioInform.meshCallsign))
     {
