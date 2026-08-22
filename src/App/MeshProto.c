@@ -108,6 +108,37 @@ extern unsigned char MeshProto_ParseAck(const unsigned char *in16, unsigned char
     return 1;
 }
 
+extern void MeshProto_BuildBeacon(unsigned char *out16, const unsigned char *origCs, unsigned char msgId, unsigned char ttl, unsigned long freq)
+{
+    out16[0] = MESH_MAGIC_BEACON;
+    out16[1] = (unsigned char)((ttl & 0x0F) << 4);
+    copy6(&out16[2], origCs);
+    out16[8] = msgId;
+    out16[9]  = (unsigned char)(freq >> 24);
+    out16[10] = (unsigned char)(freq >> 16);
+    out16[11] = (unsigned char)(freq >> 8);
+    out16[12] = (unsigned char)(freq);
+    out16[13] = 0;
+    out16[14] = 0;
+    out16[15] = 0;
+}
+
+extern unsigned char MeshProto_ParseBeacon(const unsigned char *in16, unsigned char *origCs, unsigned char *msgId, unsigned char *ttl, unsigned long *freq)
+{
+    unsigned char i;
+    if (in16[0] != MESH_MAGIC_BEACON) return 0;
+    for (i = 0; i < MESH_CS_LEN; i++)
+    {
+        if (!printable(in16[2 + i])) return 0;
+    }
+    *ttl = (unsigned char)(in16[1] >> 4);
+    copy6(origCs, &in16[2]);
+    *msgId = in16[8];
+    *freq = ((unsigned long)in16[9] << 24) | ((unsigned long)in16[10] << 16)
+          | ((unsigned long)in16[11] << 8) | (unsigned long)in16[12];
+    return 1;
+}
+
 extern unsigned char MeshProto_DedupCheckAdd(const unsigned char *origCs, unsigned char msgId)
 {
     unsigned char i;

@@ -125,6 +125,40 @@ int main(void)
         assert(MeshProto_ParseAck(buf, rxOrigCs, &rxMsgId) == 0);   /* non-ASCII inside origCs */
     }
 
+    /* beacon: round-trip */
+    {
+        unsigned char bbuf[MESH_FRAME_BYTES];
+        unsigned char borigCs[6];
+        unsigned char bmsgId, bttl;
+        unsigned long bfreq;
+
+        MeshProto_BuildBeacon(bbuf, (const unsigned char *)"N0CALL", 9, 3, 14550000UL);
+        assert(bbuf[0] == MESH_MAGIC_BEACON);
+        assert(bbuf[1] == (unsigned char)(3 << 4));
+        assert(memcmp(&bbuf[2], "N0CALL", 6) == 0);
+        assert(bbuf[8] == 9);
+        assert(bbuf[9]  == (unsigned char)(14550000UL >> 24));
+        assert(bbuf[10] == (unsigned char)(14550000UL >> 16));
+        assert(bbuf[11] == (unsigned char)(14550000UL >> 8));
+        assert(bbuf[12] == (unsigned char)(14550000UL));
+        assert(bbuf[13] == 0 && bbuf[14] == 0 && bbuf[15] == 0);
+
+        assert(MeshProto_ParseBeacon(bbuf, borigCs, &bmsgId, &bttl, &bfreq) == 1);
+        assert(memcmp(borigCs, "N0CALL", 6) == 0);
+        assert(bmsgId == 9);
+        assert(bttl == 3);
+        assert(bfreq == 14550000UL);
+
+        /* beacon: rejects */
+        bbuf[0] = 0x55;
+        assert(MeshProto_ParseBeacon(bbuf, borigCs, &bmsgId, &bttl, &bfreq) == 0);   /* bad magic */
+        MeshProto_BuildBeacon(bbuf, (const unsigned char *)"N0CALL", 9, 3, 14550000UL);
+        bbuf[2 + 3] = 0xFF;
+        assert(MeshProto_ParseBeacon(bbuf, borigCs, &bmsgId, &bttl, &bfreq) == 0);   /* non-ASCII inside origCs */
+
+        printf("beacon codec: OK\n");
+    }
+
     /* end-to-end: a 13-char message needs 3 fragments (frame 0 + two continuation) */
     {
         STR_MESH_FRAME big = mk(1, "K7ABC", 9, "0123456789ABC");   /* 13 chars */

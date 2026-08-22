@@ -6,6 +6,7 @@
 #define MESH_MAGIC          0xB6   /* frame 0 (metadata fragment) */
 #define MESH_MAGIC_CONT     0xB7   /* continuation fragment (text) */
 #define MESH_MAGIC_ACK      0xB8   /* delivery ACK: single fragment, direct-hop only (no relay/TTL) */
+#define MESH_MAGIC_BEACON   0xB9   /* station beacon: single fragment, relayed with TTL like a message, never ACKed */
 #define MESH_TEXT_MAX       252    /* max message text length: 21 continuation fragments x
                                        MESH_CONT_TEXT_MAX, the closest whole-fragment count to 256 */
 #define MESH_CONT_TEXT_MAX  12     /* text bytes carried per continuation fragment */
@@ -45,6 +46,13 @@ extern unsigned char MeshProto_ParseCont(const unsigned char *in16, unsigned cha
    fragment, no relay/TTL -- see docs/superpowers/specs/2026-08-21-mesh-ack-retry-design.md. */
 extern void          MeshProto_BuildAck(unsigned char *out16, const unsigned char *origCs, unsigned char msgId);
 extern unsigned char MeshProto_ParseAck(const unsigned char *in16, unsigned char *origCs, unsigned char *msgId);
+
+/* Station beacon: magic/ttl/origCs/msgId/frequency (10Hz units) of the beaconing
+   station's non-mesh VFO. Single 16-byte fragment, TTL-relayed like a message but
+   never ACKed -- see docs/superpowers/specs/2026-08-22-mesh-beacon-design.md.
+   freq is `unsigned long` (not U32) to match this header's plain-C-type convention. */
+extern void          MeshProto_BuildBeacon(unsigned char *out16, const unsigned char *origCs, unsigned char msgId, unsigned char ttl, unsigned long freq);
+extern unsigned char MeshProto_ParseBeacon(const unsigned char *in16, unsigned char *origCs, unsigned char *msgId, unsigned char *ttl, unsigned long *freq);
 
 extern unsigned char MeshProto_DedupCheckAdd(const unsigned char *origCs, unsigned char msgId);
 extern void          MeshProto_DedupReset(void);
