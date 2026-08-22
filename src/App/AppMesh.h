@@ -60,6 +60,8 @@ typedef struct
     U8  ackMsgId;
     U16 ackBackoff;      /* ms, decremented in SysTickHandler; ACK sent when this hits 0 */
     U8  sendState;       /* MESH_SEND_*; tracks the single most-recently-sent message */
+    U8  sendPopupDismissed; /* 1 once the user has dismissed the send-status popup via EXIT while
+                                still WAITING; suppresses further popup redraws until a new send starts */
     U8  sendMsgId;
     U8  sendLen;         /* length of the text in meshDat.composeBuf that was sent -- retransmit
                              reuses composeBuf directly, see Mesh_SendText()'s comment */

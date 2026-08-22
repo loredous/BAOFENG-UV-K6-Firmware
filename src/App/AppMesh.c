@@ -16,6 +16,7 @@ extern void Mesh_EnterMode(void)
     meshDat.pendingRelay = 0;   /* Drop any relay still unsent when entering */
     meshDat.pendingAck = 0;     /* ...and any pending ACK */
     meshDat.sendState = MESH_SEND_IDLE;   /* Abandon tracking of any previous send */
+    meshDat.sendPopupDismissed = 0;
     meshDat.rxActive = 0;       /* Drop any in-progress reassembly when entering */
     g_sysRunPara.sysRunMode = MODE_MESH;
     meshDat.uiScreen = MESHUI_INBOX;
@@ -58,6 +59,13 @@ static void Mesh_SendUiRefresh(void)
 
     if (g_sysRunPara.sysRunMode != MODE_MESH || meshDat.uiScreen != MESHUI_INBOX)
     {
+        return;
+    }
+    if (meshDat.sendPopupDismissed)
+    {
+        /* User already dismissed this send's popup with EXIT -- don't let a later retry
+           or resolution redraw it over the inbox; it stays suppressed until a new send
+           (Mesh_SendText()) clears the flag. */
         return;
     }
     switch (meshDat.sendState)
@@ -149,17 +157,22 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                 meshDat.uiScreen = MESHUI_INBOX;
                 DisplayMeshInbox();
             }
-            else if (meshDat.uiScreen == MESHUI_INBOX && meshDat.sendState != MESH_SEND_IDLE)
+            else if (meshDat.uiScreen == MESHUI_INBOX && meshDat.sendState != MESH_SEND_IDLE
+                     && !meshDat.sendPopupDismissed)
             {
                 /* Dismiss the send-status popup early; the retry/ACK state machine keeps
                    running in MeshTask() regardless of what's on screen -- only the display
                    is dismissed here, same "don't steal the display" posture as elsewhere
                    in this file. A still-WAITING send keeps tracking in the background; a
-                   resolved DELIVERED/FAILED has nothing left to track, so it resets to IDLE. */
+                   resolved DELIVERED/FAILED has nothing left to track, so it resets to IDLE.
+                   sendPopupDismissed is latched here so a SECOND EXIT press (and the
+                   condition above) falls through to Mesh_ExitMode() instead of re-triggering
+                   this no-op dismiss forever while sendState stays WAITING. */
                 if (meshDat.sendState == MESH_SEND_DELIVERED || meshDat.sendState == MESH_SEND_FAILED)
                 {
                     meshDat.sendState = MESH_SEND_IDLE;
                 }
+                meshDat.sendPopupDismissed = 1;
                 meshDat.popupTime = 0;
                 DisplayMeshInbox();
             }
@@ -587,6 +600,7 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     if (result == MESH_TX_OK)
     {
         meshDat.sendState = MESH_SEND_WAITING;
+        meshDat.sendPopupDismissed = 0;   /* a brand new send always shows its own popup */
         meshDat.sendMsgId = f.msgId;
         meshDat.sendLen = f.len;
         meshDat.sendRetryCount = 0;
@@ -638,11 +652,34 @@ static void Mesh_HandleReassembled(const STR_MESH_FRAME *f)
        storms -- only re-acknowledging is cheap enough to always retry. Jittered so
        that when several radios receive the same transmission directly, their ACKs
        don't all key up in the same instant. Direct-hop only: no relay/TTL for the ACK
-       itself, see the design doc. */
-    memcpy(meshDat.ackOrigCs, f->origCs, 6);
-    meshDat.ackMsgId = f->msgId;
-    meshDat.pendingAck = 1;
-    meshDat.ackBackoff = 100 + (U16)(SysTick->VAL % 400);   /* 100-500ms random jitter */
+       itself, see the design doc.
+
+       That "always queue, even past dedup" reasoning only holds for a genuine
+       retransmit arriving directly from the sender -- it does NOT justify queuing for
+       every repeat delivery of this (origCs, msgId). Two other repeat sources exist
+       that are NOT sender retransmits and must NOT queue an ACK: (a) this radio's own
+       sent message coming back to it after being relayed by another node (origCs ==
+       our own callsign) -- an ACK addressed to ourselves is unconsumeable, wastes
+       airtime, and its delayed TX can land inside this same radio's own ack-wait
+       listening window for that pending send and mask a real incoming ACK, forcing a
+       needless retry; and (b) any relayed (non-direct) copy of someone else's message
+       -- ACK has no relay of its own (out of scope per the design doc), so an ACK
+       triggered by a relayed copy could never reach a sender who was out of direct
+       range in the first place, which is exactly when the relay was needed. Both are
+       identified by relayCs vs origCs: relayCs starts equal to origCs and only
+       diverges once a relay node overwrites it with its own callsign (see the relay
+       block below / Mesh_TryRelay()), so relayCs == origCs means "reached me
+       direct-hop from the sender" -- true for every direct TX including retransmits,
+       false for a relayed echo. Combined with the self-callsign check this excludes
+       exactly (a) and (b) while leaving retransmits from other senders queuing an ACK
+       attempt on every arrival, same as before. */
+    if (memcmp(f->relayCs, f->origCs, 6) == 0 && memcmp(f->origCs, g_radioInform.meshCallsign, 6) != 0)
+    {
+        memcpy(meshDat.ackOrigCs, f->origCs, 6);
+        meshDat.ackMsgId = f->msgId;
+        meshDat.pendingAck = 1;
+        meshDat.ackBackoff = 100 + (U16)(SysTick->VAL % 400);   /* 100-500ms random jitter */
+    }
 
     if (!MeshProto_DedupCheckAdd(f->origCs, f->msgId))
     {
