@@ -600,6 +600,40 @@ static void Mesh_TxAck(const U8 *origCs, U8 msgId)
     MeshTxEnd(savedSwitchAB, result);
 }
 
+/* Beacon interval preset -> seconds. Index comes from MESH_BEACON_IDX() (meshCfg bits 7:6).
+   0 = OFF: no beacon is ever sent, independent of MESH_ENABLED(). */
+static U16 MeshBeaconIntervalSec(void)
+{
+    static const U16 tbl[4] = {0, 150, 300, 600};
+    return tbl[MESH_BEACON_IDX()];
+}
+
+/* Sends this radio's own periodic station beacon: callsign + the non-mesh VFO's
+   frequency (the side NOT used for mesh RX/TX). Best-effort, same as Mesh_TxAck() --
+   no retry if the channel is busy or TX is refused; the caller reloads the interval
+   countdown either way. See the design doc's "When a beacon is sent" section. */
+static void Mesh_TxBeacon(void)
+{
+    U8  bytes[MESH_FRAME_BYTES];
+    U16 words[MESH_FRAME_WORDS];
+    U8  savedSwitchAB;
+    U8  result;
+    U8  otherIdx;
+    U32 freq;
+
+    result = MeshTxBegin(&savedSwitchAB);
+    if (result == MESH_TX_OK)
+    {
+        otherIdx = (U8)(1 - MeshSideIndexCfg());
+        freq = g_ChannelVfoInfo.chVfoInfo[otherIdx].rx->frequency;
+        MeshProto_BuildBeacon(bytes, g_radioInform.meshCallsign, ++meshDat.msgIdCtr, MESH_TTL(), freq);
+        MeshProto_BytesToWords(bytes, words);
+        Rfic_EnterMeshMode(1);
+        Rfic_MeshTransmit(words);
+    }
+    MeshTxEnd(savedSwitchAB, result);
+}
+
 static void Mesh_TryRelay(void)
 {
     U8 result = Mesh_TxMessage(&meshDat.relayFrame);
@@ -990,6 +1024,13 @@ extern void MeshTask(void)
         {
             Mesh_TxAck(meshDat.ackOrigCs, meshDat.ackMsgId);
             meshDat.pendingAck = 0;
+        }
+
+        if (MeshBeaconIntervalSec() != 0 && meshDat.beaconTxHalfSecLeft == 0
+            && MeshProto_CallsignValid(g_radioInform.meshCallsign))
+        {
+            Mesh_TxBeacon();
+            meshDat.beaconTxHalfSecLeft = (U16)(MeshBeaconIntervalSec() * 2);
         }
     }
     else if (meshDat.state == MESH_ARMED)
