@@ -389,6 +389,52 @@ static void Mesh_StoreInbox(const STR_MESH_FRAME *f)
     }
 }
 
+/* Upsert by callsign: a station already in the roster is moved to the front
+   (most-recent-first) with its frequency/heard-time refreshed, instead of
+   appending a second entry -- see the design doc's "Storage: roster, keyed
+   by callsign" section. */
+static void Mesh_StoreBeacon(const U8 *origCs, U32 freq)
+{
+    U8 i, found;
+
+    found = MESH_BEACON_ROSTER_SIZE;
+    for (i = 0; i < meshBeaconCnt; i++)
+    {
+        if (memcmp(meshBeacons[i].origCs, origCs, 6) == 0)
+        {
+            found = i;
+            break;
+        }
+    }
+
+    if (found == MESH_BEACON_ROSTER_SIZE)
+    {
+        /* New station: shift down (dropping the oldest if already full), same
+           pattern as Mesh_StoreInbox(). */
+        for (i = (meshBeaconCnt < MESH_BEACON_ROSTER_SIZE) ? meshBeaconCnt : (U8)(MESH_BEACON_ROSTER_SIZE - 1); i > 0; i--)
+        {
+            meshBeacons[i] = meshBeacons[i - 1];
+        }
+        if (meshBeaconCnt < MESH_BEACON_ROSTER_SIZE)
+        {
+            meshBeaconCnt++;
+        }
+    }
+    else
+    {
+        /* Existing station re-heard: close the gap at its old slot, then fall
+           through to insert fresh at the front. */
+        for (i = found; (U8)(i + 1) < meshBeaconCnt; i++)
+        {
+            meshBeacons[i] = meshBeacons[i + 1];
+        }
+    }
+
+    memcpy(meshBeacons[0].origCs, origCs, 6);
+    meshBeacons[0].freq = freq;
+    meshBeacons[0].heardAtHalfSec = meshDat.uptimeHalfSec;
+}
+
 static U8 MeshChannelBusy(void)
 {
     /* At squelch level 0, GetSQLinkState is always TRUE, so skip the busy check in that case */
