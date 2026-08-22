@@ -70,7 +70,7 @@ static void MeshBeaconAgeStr(char *out, U32 ageSec)
 extern void DisplayMeshBeacons(void)
 {
     U8 row, idx, y;
-    char line[24];
+    char line[32];
     char ageStr[4];
     U32 ageSec;
 
