@@ -78,6 +78,7 @@ extern void DisplayMeshBeacons(void)
     if (meshBeaconCnt == 0)
     {
         LCD_DisplayText(26, 20, (U8 *)"NO BEACONS", FONTSIZE_12x12, LCD_DIS_NORMAL);
+        DisplayMeshHint("EXIT TO INBOX");
         LCD_UpdateWorkAre();
         return;
     }
@@ -103,6 +104,7 @@ extern void DisplayMeshBeacons(void)
         LCD_DisplayText(y, 2, (U8 *)line, FONTSIZE_12x12,
                         (idx == meshDat.beaconCursor) ? LCD_DIS_INVERT : LCD_DIS_NORMAL);
     }
+    DisplayMeshHint("EXIT TO INBOX");
     LCD_UpdateWorkAre();
 }
 

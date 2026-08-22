@@ -17,6 +17,7 @@ extern void Mesh_EnterMode(void)
     meshDat.popupTime = 0;      /* Defensive cleanup: avoid a leftover main-screen popup timer firing later by mistake */
     meshDat.pendingRelay = 0;   /* Drop any relay still unsent when entering */
     meshDat.pendingAck = 0;     /* ...and any pending ACK */
+    meshDat.pendingBeaconRelay = 0;   /* ...and any pending beacon relay */
     meshDat.sendState = MESH_SEND_IDLE;   /* Abandon tracking of any previous send */
     meshDat.sendPopupDismissed = 0;
     meshDat.rxActive = 0;       /* Drop any in-progress reassembly when entering */
@@ -619,7 +620,8 @@ static void Mesh_TxAck(const U8 *origCs, U8 msgId)
 }
 
 /* Beacon interval preset -> seconds. Index comes from MESH_BEACON_IDX() (meshCfg bits 7:6).
-   0 = OFF: no beacon is ever sent, independent of MESH_ENABLED(). */
+   0 = OFF: no beacon is ever sent regardless of MESH_ENABLED(). A nonzero interval still
+   requires MESH_ENABLED() (checked via MeshRxAllowed()). */
 static U16 MeshBeaconIntervalSec(void)
 {
     static const U16 tbl[4] = {0, 150, 300, 600};
@@ -947,6 +949,15 @@ static void Mesh_HandleBeacon(const U8 *bytes)
         return;
     }
 
+    /* freq is a raw U32 straight off the wire, fully peer/attacker-controlled -- not a
+       memory-safety concern, but an implausible value could still evict a real station's
+       roster entry. Cheap sanity bound only (10 kHz to 1.3 GHz in 10Hz units, a generous
+       VHF/UHF ham-radio-plausible range), not a real band-legality check. */
+    if (freq < 100000 || freq > 130000000)
+    {
+        return;
+    }
+
     Mesh_StoreBeacon(origCs, freq);
 
     if (g_sysRunPara.sysRunMode == MODE_MESH && meshDat.uiScreen == MESHUI_BEACONS)
@@ -1132,11 +1143,19 @@ extern void MeshTask(void)
             meshDat.pendingAck = 0;
         }
 
+        /* Deferred (leave the countdown at 0 so it's re-checked next pass), not skipped
+           permanently, when a beacon would collide with a time-sensitive, uncorrelated
+           wall-clock event on this radio: mid-reassembly (rxActive) would destroy another
+           station's in-progress message, and firing during our own ACK-wait window
+           (sendState == MESH_SEND_WAITING) would make us deaf to a real incoming ACK and
+           trigger a spurious retransmit. */
         if (MeshBeaconIntervalSec() != 0 && meshDat.beaconTxHalfSecLeft == 0
+            && !meshDat.rxActive && meshDat.sendState != MESH_SEND_WAITING
             && MeshProto_CallsignValid(g_radioInform.meshCallsign))
         {
             Mesh_TxBeacon();
-            meshDat.beaconTxHalfSecLeft = (U16)(MeshBeaconIntervalSec() * 2);
+            meshDat.beaconTxHalfSecLeft = (U16)(MeshBeaconIntervalSec() * 2
+                + (SysTick->VAL % (MeshBeaconIntervalSec() / 5)));
         }
     }
     else if (meshDat.state == MESH_ARMED)
@@ -1145,6 +1164,7 @@ extern void MeshTask(void)
         meshDat.state = MESH_IDLE;
         meshDat.pendingRelay = 0;   /* Disarmed (including MESH being turned off): drop any pending relay */
         meshDat.pendingAck = 0;    /* ...and any pending ACK */
+        meshDat.pendingBeaconRelay = 0;   /* ...and any pending beacon relay */
         Mesh_RxAbort();             /* Any in-progress reassembly can't continue without RX */
         RxReset();                  /* Force RF_RxTask() through RX_READY -> Rfic_ConfigRxMode() to
                                         fully reprogram the RFIC back to FM mode; RF_RxTask() was

@@ -388,7 +388,7 @@ typedef struct
     U8   hangUpTime;      //挂起时间
     U8   signalType;      //信令类型 0:DTMF 1: 2TONE  2:5TONE
     U8   voxSwitch;       //声控开关, 0:关闭 1:开启
-    U8   meshCfg;         //Mesh config: b0 enable, b2:b1 VFO select (0 active/1 A/2 B), b5:b3 TTL (was remain1)
+    U8   meshCfg;         //Mesh config: b0 enable, b2:b1 VFO select (0 active/1 A/2 B), b5:b3 TTL, b7:b6 beacon interval (0=off/1=150s/2=300s/3=600s) (was remain1)
     U8   pwrPwdFlag;      //开机密码标志
     U8   pwrPassword[3];  //开机密码，最多支持6位,不足6位自动补0
 
