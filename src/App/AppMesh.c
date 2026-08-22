@@ -543,6 +543,26 @@ static void Mesh_HandleReassembled(const STR_MESH_FRAME *f)
 {
     STR_MESH_FRAME relay;
 
+    /* Queue a delivery ACK on EVERY valid reassembled frame -- including a retransmit
+       duplicate that the dedup check below is about to reject -- not just the first
+       time this (origCs, msgId) is seen. The ACK itself has no retry (see Mesh_TxAck()
+       in Task 3): if this attempt is lost to channel congestion during ackBackoff's
+       jitter window, the ONLY other chance to ack this message is if the sender
+       retransmits and we get to run this function again. Gating the ACK queue behind
+       dedup would mean a single lost ACK permanently defeats the sender's whole retry
+       mechanism -- the recipient already has the message and would never try to ack it
+       again, so the sender would retry 3 times, get nothing, and show "NO ACK" even
+       though delivery actually succeeded on attempt 1. Storage/notify/relay stay
+       dedup-gated below exactly as before, to avoid duplicate UI churn and relay
+       storms -- only re-acknowledging is cheap enough to always retry. Jittered so
+       that when several radios receive the same transmission directly, their ACKs
+       don't all key up in the same instant. Direct-hop only: no relay/TTL for the ACK
+       itself, see the design doc. */
+    memcpy(meshDat.ackOrigCs, f->origCs, 6);
+    meshDat.ackMsgId = f->msgId;
+    meshDat.pendingAck = 1;
+    meshDat.ackBackoff = 100 + (U16)(SysTick->VAL % 400);   /* 100-500ms random jitter */
+
     if (!MeshProto_DedupCheckAdd(f->origCs, f->msgId))
     {
         return;
@@ -708,12 +728,19 @@ extern void MeshTask(void)
         {
             Mesh_TryRelay();         /* Task 7 */
         }
+
+        if (meshDat.pendingAck && meshDat.ackBackoff == 0)
+        {
+            Mesh_TxAck(meshDat.ackOrigCs, meshDat.ackMsgId);
+            meshDat.pendingAck = 0;
+        }
     }
     else if (meshDat.state == MESH_ARMED)
     {
         Rfic_ExitFSKMode();
         meshDat.state = MESH_IDLE;
         meshDat.pendingRelay = 0;   /* Disarmed (including MESH being turned off): drop any pending relay */
+        meshDat.pendingAck = 0;    /* ...and any pending ACK */
         Mesh_RxAbort();             /* Any in-progress reassembly can't continue without RX */
         RxReset();                  /* Force RF_RxTask() through RX_READY -> Rfic_ConfigRxMode() to
                                         fully reprogram the RFIC back to FM mode; RF_RxTask() was
