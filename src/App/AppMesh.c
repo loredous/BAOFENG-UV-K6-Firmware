@@ -874,6 +874,45 @@ static void Mesh_HandleAck(const U8 *bytes)
     Mesh_SendUiRefresh();
 }
 
+/* Received a beacon fragment. Stores/upserts the roster and queues a relay if
+   TTL allows -- but never sends an ACK (beacons are not acknowledged, per the
+   design doc). Drops a beacon whose origCs is this radio's own callsign: that's
+   our own beacon echoed back by a relay, not a station to add to our own roster
+   or to re-relay -- the same self-echo guard the mesh-ACK callsign-collision bug
+   taught us to add for ACKs, applied here from the start. */
+static void Mesh_HandleBeacon(const U8 *bytes)
+{
+    U8  origCs[MESH_CS_LEN];
+    U8  msgId, ttl;
+    U32 freq;
+
+    if (!MeshProto_ParseBeacon(bytes, origCs, &msgId, &ttl, &freq))
+    {
+        return;
+    }
+    if (memcmp(origCs, g_radioInform.meshCallsign, 6) == 0)
+    {
+        return;
+    }
+    if (!MeshProto_BeaconDedupCheckAdd(origCs, msgId))
+    {
+        return;
+    }
+
+    Mesh_StoreBeacon(origCs, freq);
+
+    if (ttl > 0 && MeshProto_CallsignValid(g_radioInform.meshCallsign))
+    {
+        memcpy(meshDat.beaconRelayOrigCs, origCs, 6);
+        meshDat.beaconRelayMsgId = msgId;
+        meshDat.beaconRelayFreq = freq;
+        meshDat.beaconRelayTtl = (U8)(ttl - 1);
+        meshDat.pendingBeaconRelay = 1;
+        meshDat.beaconRelayBackoff = 200 + (U16)(SysTick->VAL % 600);
+        meshDat.beaconRelayDeadline = MESH_RELAY_DEADLINE_MS;
+    }
+}
+
 /* Called from MeshTask() when meshDat.sendAckWait reaches 0 while sendState == WAITING:
    either retransmit (up to 3 times total) or give up. Runs regardless of MeshRxAllowed() --
    Mesh_TxMessage() manages RF state itself, the same as the initial send from the composer
@@ -966,6 +1005,11 @@ extern void MeshTask(void)
         meshDat.pendingRelay = 0;
     }
 
+    if (meshDat.pendingBeaconRelay && meshDat.beaconRelayDeadline == 0)
+    {
+        meshDat.pendingBeaconRelay = 0;
+    }
+
     /* Reassembly abandoned: a fragment was lost, or the transmission ended early.
        Silently drop the partial message -- best-effort, no ack, matching the
        existing behavior for a single lost frame (see the design doc). */
@@ -1011,6 +1055,10 @@ extern void MeshTask(void)
             else if (bytes[0] == MESH_MAGIC_ACK)
             {
                 Mesh_HandleAck(bytes);
+            }
+            else if (bytes[0] == MESH_MAGIC_BEACON)
+            {
+                Mesh_HandleBeacon(bytes);
             }
             Rfic_EnterMeshMode(0);   /* Clear the FIFO and re-arm for the next fragment */
         }
