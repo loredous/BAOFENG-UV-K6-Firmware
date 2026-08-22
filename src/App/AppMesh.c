@@ -149,6 +149,20 @@ extern void KeyProcess_Mesh(U8 keyEvent)
                 meshDat.uiScreen = MESHUI_INBOX;
                 DisplayMeshInbox();
             }
+            else if (meshDat.uiScreen == MESHUI_INBOX && meshDat.sendState != MESH_SEND_IDLE)
+            {
+                /* Dismiss the send-status popup early; the retry/ACK state machine keeps
+                   running in MeshTask() regardless of what's on screen -- only the display
+                   is dismissed here, same "don't steal the display" posture as elsewhere
+                   in this file. A still-WAITING send keeps tracking in the background; a
+                   resolved DELIVERED/FAILED has nothing left to track, so it resets to IDLE. */
+                if (meshDat.sendState == MESH_SEND_DELIVERED || meshDat.sendState == MESH_SEND_FAILED)
+                {
+                    meshDat.sendState = MESH_SEND_IDLE;
+                }
+                meshDat.popupTime = 0;
+                DisplayMeshInbox();
+            }
             else
             {
                 Mesh_ExitMode();
@@ -256,9 +270,8 @@ extern void KeyProcess_MeshCompose(U8 keyEvent)
             switch (Mesh_SendText(meshDat.composeBuf, meshDat.composeLen))
             {
                 case MESH_TX_OK:
-                    DisplayMeshResult("SENT");
                     meshDat.uiScreen = MESHUI_INBOX;
-                    meshDat.popupTime = 1000;   /* Briefly show SENT, then MeshTask refreshes the screen back */
+                    Mesh_SendUiRefresh();       /* shows "SENT" -- Mesh_SendText() already set sendState */
                     break;
                 case MESH_TX_REFUSED:           /* Band TX-disabled/txForbid: retrying is pointless */
                     DisplayMeshResult("TX DISABLED");
@@ -798,14 +811,21 @@ extern void MeshTask(void)
     U16 raw[MESH_FRAME_WORDS];
     U8  bytes[MESH_FRAME_BYTES];
 
-    /* SENT popup timer expiring: the one-shot redraw that fires when SysTickHandler
-       decrements popupTime down to 1 overwrites the screen left behind by the
-       DisplayHomePage() call that RF_TxTask()'s TX_STOP branch makes one tick after
-       SENT is shown. Limited to MODE_MESH, to avoid conflicting with Task 10's
-       MODE_MAIN popupTime hook below. */
+    /* SENT/RETRY/DELIVERED/NO ACK popup timer expiring: the one-shot redraw that fires
+       when SysTickHandler decrements popupTime down to 1 overwrites the screen left
+       behind by the DisplayHomePage() call that RF_TxTask()'s TX_STOP branch makes one
+       tick after the popup is shown. Limited to MODE_MESH, to avoid conflicting with
+       Task 10's MODE_MAIN popupTime hook below. Only DELIVERED/FAILED ever arm this timer
+       from Mesh_SendUiRefresh() (WAITING leaves popupTime at 0, staying up indefinitely) --
+       resolve sendState back to IDLE here so a later EXIT press on the inbox behaves like
+       a normal exit instead of thinking there's still a popup to dismiss. */
     if (meshDat.popupTime != 0 && meshDat.popupTime <= 10 && g_sysRunPara.sysRunMode == MODE_MESH)
     {
         meshDat.popupTime = 0;
+        if (meshDat.sendState == MESH_SEND_DELIVERED || meshDat.sendState == MESH_SEND_FAILED)
+        {
+            meshDat.sendState = MESH_SEND_IDLE;
+        }
         if (meshDat.uiScreen == MESHUI_INBOX)
         {//the user may have already navigated to a different mesh screen in the meantime; don't steal the display
             DisplayMeshInbox();
