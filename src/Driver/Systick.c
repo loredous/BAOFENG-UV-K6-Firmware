@@ -34,6 +34,14 @@ extern void SysTickHandler(void)
     {
         meshDat.sendAckWait--;
     }
+    if (meshDat.beaconRelayBackoff != 0)
+    {
+        meshDat.beaconRelayBackoff--;
+    }
+    if (meshDat.beaconRelayDeadline != 0)
+    {
+        meshDat.beaconRelayDeadline--;
+    }
 
     if(g_msCont >= 10)
     {
@@ -57,6 +65,11 @@ extern void SysTickHandler(void)
             {
                 g_100msCont = 0;
                 g_500msFlag = TRUE;
+                meshDat.uptimeHalfSec++;
+                if (meshDat.beaconTxHalfSecLeft != 0)
+                {
+                    meshDat.beaconTxHalfSecLeft--;
+                }
             }
 
             if(g_sysRunPara.rfTxFlag.totTime)
