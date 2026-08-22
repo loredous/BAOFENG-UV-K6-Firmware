@@ -2,6 +2,8 @@
 
 STR_MESH meshDat;
 STR_MESH_MSG meshInbox[MESH_INBOX_SIZE];
+STR_MESH_BEACON meshBeacons[MESH_BEACON_ROSTER_SIZE];
+U8 meshBeaconCnt;
 
 extern void Mesh_EnterMode(void)
 {

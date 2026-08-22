@@ -12,9 +12,11 @@
 /* 0=ACTIVE, 1=A, 2=B; 3 is invalid (leftover codeplug/CPS write), normalized to ACTIVE */
 #define MESH_VFOSEL()     (((((g_radioInform.meshCfg) >> 1) & 0x03) > 2) ? 0 : (((g_radioInform.meshCfg) >> 1) & 0x03))
 #define MESH_TTL()        ((g_radioInform.meshCfg >> 3) & 0x07)
+/* 2-bit preset in the previously-unused meshCfg bits 7:6: 0=OFF, 1=150s, 2=300s (default), 3=600s */
+#define MESH_BEACON_IDX() ((g_radioInform.meshCfg >> 6) & 0x03)
 
 enum { MESH_IDLE = 0, MESH_ARMED };
-enum { MESHUI_INBOX = 0, MESHUI_READ, MESHUI_COMPOSE };
+enum { MESHUI_INBOX = 0, MESHUI_READ, MESHUI_COMPOSE, MESHUI_BEACONS };
 
 /* Mesh_TxFrame() outcome: BUSY is recoverable (retry after backoff),
    REFUSED is persistent (txForbid/out-of-band/band disabled) and must
@@ -33,6 +35,15 @@ typedef struct
     U8  unread;
     U8  text[MESH_TEXT_MAX];
 } STR_MESH_MSG;
+
+#define MESH_BEACON_ROSTER_SIZE  10
+
+typedef struct
+{
+    U8  origCs[6];
+    U32 freq;             /* 10Hz units, the ORIGIN's non-mesh VFO frequency */
+    U32 heardAtHalfSec;   /* meshDat.uptimeHalfSec value at (re)receipt */
+} STR_MESH_BEACON;
 
 typedef struct
 {
@@ -75,10 +86,25 @@ typedef struct
     U32 rxFragMask;      /* bit (fragIdx-1) set once that continuation fragment has been received;
                              U32 to cover up to MESH_FRAGCOUNT_MAX-1 continuation fragments */
     U16 rxTimeout;       /* ms, decremented in SysTickHandler; reassembly abandoned at 0 */
+    U32 uptimeHalfSec;       /* free-running half-second counter since boot, incremented in
+                                 SysTickHandler; used for beacon relative timestamps and the
+                                 beacon TX interval countdown */
+    U16 beaconTxHalfSecLeft; /* half-seconds until the next own-station beacon; 0 on boot so
+                                 the first beacon fires as soon as mesh becomes armed */
+    U8  pendingBeaconRelay;  /* 1 while a received beacon is queued to be relayed */
+    U8  beaconRelayOrigCs[6];
+    U8  beaconRelayMsgId;
+    U32 beaconRelayFreq;
+    U8  beaconRelayTtl;        /* already decremented, ready to send */
+    U16 beaconRelayBackoff;    /* ms, decremented in SysTickHandler */
+    U16 beaconRelayDeadline;   /* ms, decremented in SysTickHandler; pendingBeaconRelay dropped at 0 */
+    U8  beaconCursor;          /* MESHUI_BEACONS list selection index, separate from the inbox's cursor */
 } STR_MESH;
 
 extern STR_MESH meshDat;
 extern STR_MESH_MSG meshInbox[MESH_INBOX_SIZE];
+extern STR_MESH_BEACON meshBeacons[MESH_BEACON_ROSTER_SIZE];
+extern U8 meshBeaconCnt;
 
 extern void Mesh_EnterMode(void);
 extern void Mesh_ExitMode(void);
