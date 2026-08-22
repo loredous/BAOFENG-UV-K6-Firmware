@@ -14,6 +14,8 @@ extern void Mesh_EnterMode(void)
     DualStandbyWorkOFF();
     meshDat.popupTime = 0;      /* Defensive cleanup: avoid a leftover main-screen popup timer firing later by mistake */
     meshDat.pendingRelay = 0;   /* Drop any relay still unsent when entering */
+    meshDat.pendingAck = 0;     /* ...and any pending ACK */
+    meshDat.sendState = MESH_SEND_IDLE;   /* Abandon tracking of any previous send */
     meshDat.rxActive = 0;       /* Drop any in-progress reassembly when entering */
     g_sysRunPara.sysRunMode = MODE_MESH;
     meshDat.uiScreen = MESHUI_INBOX;
@@ -41,6 +43,48 @@ static U8 Mesh_ReadMaxScroll(void)
     }
     totalRows = (U8)((meshInbox[meshDat.cursor].len + MESHREAD_ROW_CHARS - 1) / MESHREAD_ROW_CHARS);
     return (totalRows > MESHREAD_ROWS) ? (U8)(totalRows - MESHREAD_ROWS) : 0;
+}
+
+/* Redraws the send-status popup (or does nothing if there's nothing to show right now)
+   from meshDat.sendState. Called on every state transition: initial send, each retry,
+   and final DELIVERED/FAILED. The retry/ACK state machine in MeshTask() keeps running
+   regardless of what's on screen -- this only updates the display when it's actually
+   the current screen. Task 6 wires this into the key handlers that show/dismiss it;
+   this task only needs it to exist so Mesh_HandleAck()/Mesh_SendRetryOrFail() below can
+   call it and the file stays buildable on its own. */
+static void Mesh_SendUiRefresh(void)
+{
+    char line[12];
+
+    if (g_sysRunPara.sysRunMode != MODE_MESH || meshDat.uiScreen != MESHUI_INBOX)
+    {
+        return;
+    }
+    switch (meshDat.sendState)
+    {
+        case MESH_SEND_WAITING:
+            if (meshDat.sendRetryCount == 0)
+            {
+                DisplayMeshResult("SENT");
+            }
+            else
+            {
+                sprintf(line, "RETRY %d/3", meshDat.sendRetryCount);
+                DisplayMeshResult(line);
+            }
+            meshDat.popupTime = 0;         /* stays up until resolved or dismissed with EXIT */
+            break;
+        case MESH_SEND_DELIVERED:
+            DisplayMeshResult("DELIVERED");
+            meshDat.popupTime = 1000;      /* brief flash, then MeshTask returns to the inbox */
+            break;
+        case MESH_SEND_FAILED:
+            DisplayMeshResult("NO ACK");
+            meshDat.popupTime = 1000;
+            break;
+        default:
+            break;
+    }
 }
 
 extern void KeyProcess_Mesh(U8 keyEvent)
@@ -126,6 +170,11 @@ static const char tapPunct[] = ".,?!/-+";
 #define MESH_RELAY_DEADLINE_MS  3000    /* Max lifetime of a queued relay before it's dropped */
 #define MESH_RX_TIMEOUT_MS      2000    /* Max time to wait for the rest of a message's fragments
                                             before abandoning an in-progress reassembly */
+#define SEND_ACKWAIT_BASE_MS    1200    /* Wait window after attempt N (0=initial send, 1-3=retry):
+                                            BASE + N*STEP + random(0, JITTER) ms. See the design doc's
+                                            "Retry timing" section for the resulting per-attempt table. */
+#define SEND_ACKWAIT_STEP_MS    800
+#define SEND_ACKWAIT_JITTER_MS  400
 
 extern void Mesh_ComposeStart(void)
 {
@@ -135,6 +184,10 @@ extern void Mesh_ComposeStart(void)
         BeepOut(BEEP_ERROR);
         return;
     }
+    /* Starting a new compose abandons tracking/retry of the previous send -- only one
+       pending-send slot exists, and composeBuf (which retry reuses as the retransmit
+       text buffer, see Mesh_SendText()) is about to start being overwritten by typing. */
+    meshDat.sendState = MESH_SEND_IDLE;
     meshDat.uiScreen = MESHUI_COMPOSE;
     meshDat.composeLen = 0;
     meshDat.composeLastKey = 0xFF;
@@ -490,9 +543,15 @@ static void Mesh_TryRelay(void)
     }
 }
 
+/* text/len is always meshDat.composeBuf/meshDat.composeLen in practice (the only caller,
+   KeyProcess_MeshCompose(), passes them directly) -- on a successful send this is relied
+   on by Mesh_SendRetryOrFail(), which rebuilds a retransmit frame straight from
+   meshDat.composeBuf rather than keeping a second copy of the text. If a second caller
+   with a different buffer is ever added, this coupling needs revisiting. */
 extern U8 Mesh_SendText(const U8 *text, U8 len)
 {
     STR_MESH_FRAME f;
+    U8 result;
 
     if (!MESH_ENABLED() || text == 0 || len == 0)
     {
@@ -511,7 +570,16 @@ extern U8 Mesh_SendText(const U8 *text, U8 len)
     f.len = (len > MESH_TEXT_MAX) ? MESH_TEXT_MAX : len;
     memcpy(f.text, text, f.len);
     MeshProto_DedupCheckAdd(f.origCs, f.msgId);   /* Don't relay our own echo */
-    return Mesh_TxMessage(&f);                    /* MESH_TX_OK/BUSY/REFUSED reported as-is */
+    result = Mesh_TxMessage(&f);                  /* MESH_TX_OK/BUSY/REFUSED reported as-is */
+    if (result == MESH_TX_OK)
+    {
+        meshDat.sendState = MESH_SEND_WAITING;
+        meshDat.sendMsgId = f.msgId;
+        meshDat.sendLen = f.len;
+        meshDat.sendRetryCount = 0;
+        meshDat.sendAckWait = SEND_ACKWAIT_BASE_MS + (U16)(SysTick->VAL % SEND_ACKWAIT_JITTER_MS);
+    }
+    return result;
 }
 
 static void Mesh_NotifyUi(void)
@@ -652,6 +720,79 @@ static void Mesh_HandleContFrame(const U8 *bytes)
     }
 }
 
+static void Mesh_HandleAck(const U8 *bytes)
+{
+    U8 origCs[MESH_CS_LEN];
+    U8 msgId;
+
+    if (!MeshProto_ParseAck(bytes, origCs, &msgId))
+    {
+        return;
+    }
+    if (meshDat.sendState != MESH_SEND_WAITING || msgId != meshDat.sendMsgId)
+    {
+        return;                       /* not for the message we're currently tracking */
+    }
+    if (memcmp(origCs, g_radioInform.meshCallsign, 6) != 0)
+    {
+        return;                       /* addressed to some other radio's sent message */
+    }
+    meshDat.sendState = MESH_SEND_DELIVERED;
+    meshDat.sendAckWait = 0;
+    Mesh_SendUiRefresh();
+}
+
+/* Called from MeshTask() when meshDat.sendAckWait reaches 0 while sendState == WAITING:
+   either retransmit (up to 3 times total) or give up. Runs regardless of MeshRxAllowed() --
+   Mesh_TxMessage() manages RF state itself, the same as the initial send from the composer
+   does without needing to check MeshRxAllowed() first. */
+static void Mesh_SendRetryOrFail(void)
+{
+    STR_MESH_FRAME f;
+    U8 result;
+
+    if (meshDat.sendRetryCount >= 3 || !MESH_ENABLED() ||
+        g_sysRunPara.sysRunMode != MODE_MESH || !MeshProto_CallsignValid(g_radioInform.meshCallsign))
+    {
+        /* Either exhausted the retry budget, or the radio has meanwhile left a state
+           where sending makes sense (mesh disabled / left MODE_MESH / callsign cleared) --
+           give up rather than retry into a state that can't succeed. */
+        meshDat.sendState = MESH_SEND_FAILED;
+        Mesh_SendUiRefresh();
+        return;
+    }
+
+    memset(&f, 0, sizeof(f));
+    f.ttl = MESH_TTL();                            /* read fresh, same as Mesh_SendText() */
+    f.msgType = 0;
+    memcpy(f.origCs, g_radioInform.meshCallsign, 6);
+    memcpy(f.relayCs, g_radioInform.meshCallsign, 6);
+    f.msgId = meshDat.sendMsgId;
+    f.len = meshDat.sendLen;
+    memcpy(f.text, meshDat.composeBuf, f.len);      /* retransmit reuses composeBuf, see Mesh_SendText() */
+
+    result = Mesh_TxMessage(&f);
+    if (result == MESH_TX_OK)
+    {
+        meshDat.sendRetryCount++;
+        meshDat.sendAckWait = (U16)(SEND_ACKWAIT_BASE_MS + meshDat.sendRetryCount * SEND_ACKWAIT_STEP_MS
+                                     + (SysTick->VAL % SEND_ACKWAIT_JITTER_MS));
+        Mesh_SendUiRefresh();
+    }
+    else if (result == MESH_TX_BUSY)
+    {
+        /* Channel still busy right now: don't burn a retry attempt on it, just wait a
+           short random backoff and check again. Retry counting is "message went out N
+           times with no ACK", not "N attempts to find a clear channel". */
+        meshDat.sendAckWait = 200 + (U16)(SysTick->VAL % 400);
+    }
+    else /* MESH_TX_REFUSED */
+    {
+        meshDat.sendState = MESH_SEND_FAILED;
+        Mesh_SendUiRefresh();
+    }
+}
+
 extern void MeshTask(void)
 {
     U16 raw[MESH_FRAME_WORDS];
@@ -698,6 +839,13 @@ extern void MeshTask(void)
         Mesh_RxAbort();
     }
 
+    /* Sent message got no ACK within its wait window: retransmit (up to 3 times) or
+       give up. Runs unconditionally, same as the two timeout checks above. */
+    if (meshDat.sendState == MESH_SEND_WAITING && meshDat.sendAckWait == 0)
+    {
+        Mesh_SendRetryOrFail();
+    }
+
     if (MeshRxAllowed())
     {
         if (meshDat.state != MESH_ARMED)
@@ -720,6 +868,10 @@ extern void MeshTask(void)
             else if (bytes[0] == MESH_MAGIC_CONT)
             {
                 Mesh_HandleContFrame(bytes);
+            }
+            else if (bytes[0] == MESH_MAGIC_ACK)
+            {
+                Mesh_HandleAck(bytes);
             }
             Rfic_EnterMeshMode(0);   /* Clear the FIFO and re-arm for the next fragment */
         }
