@@ -30,7 +30,6 @@
 extern void DisplayDf(void)
 {
     char buf[24];
-    char scaled[16];
     U8 rawRssi;
     U8 fillPx;
 
@@ -49,14 +48,16 @@ extern void DisplayDf(void)
         LCD_DrawRectangle(DF_BAR_Y + (DF_BAR_HEIGHT - 1) - fillPx, DF_BAR_X + 1, DF_BAR_WIDTH - 2, fillPx, 1);
     }
 
+    /* SENS now labels the real RX gain step (see DfLogic.h) rather than a
+       display-only multiplier, so the live/peak readings below are the raw
+       RSSI Rfic_GetRssiVal() reports at that gain - no separate scaling. */
     sprintf(buf, "SENS %s", DfSensLabel[dfDat.sensitivityIdx]);
     LCD_DisplayText(DF_SENS_Y, DF_TEXT_X, (U8 *)buf, FONTSIZE_12x12, LCD_DIS_NORMAL);
 
-    DfLogic_FormatScaled(buf, rawRssi, dfDat.sensitivityIdx);
+    sprintf(buf, "%u", rawRssi);
     LCD_DisplayText(DF_VALUE_Y, DF_TEXT_X, (U8 *)buf, FONTSIZE_16x16, LCD_DIS_NORMAL);
 
-    DfLogic_FormatScaled(scaled, dfDat.peakRaw, dfDat.sensitivityIdx);
-    sprintf(buf, "PK %s", scaled);
+    sprintf(buf, "PK %u", dfDat.peakRaw);
     LCD_DisplayText(DF_PEAK_Y, DF_TEXT_X, (U8 *)buf, FONTSIZE_12x12, LCD_DIS_NORMAL);
 
     LCD_UpdateWorkAre();

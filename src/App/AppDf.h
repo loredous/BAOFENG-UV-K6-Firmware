@@ -3,7 +3,7 @@
 
 typedef struct
 {
-    U8 sensitivityIdx;   /* index into DfSensLabel[]/decade table, 0-5 */
+    U8 sensitivityIdx;   /* index into DfSensLabel[]/RX gain table, 0-4 (see DfLogic.h) */
     U8 peakRaw;          /* highest raw RSSI (0-255) seen since entry/reset */
     U8 liveRaw;          /* current raw RSSI, sampled once per DfTask() tick */
     U8 forcedVfoMode;    /* 1 if entry forced the active side from channel to VFO mode */

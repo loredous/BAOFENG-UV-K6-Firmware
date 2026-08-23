@@ -36,6 +36,7 @@ extern void Df_EnterMode(void)
     }
 
     dfDat.sensitivityIdx = DF_SENS_DEFAULT_IDX;
+    Rfic_SetManualGain(dfDat.sensitivityIdx - 1);   /* 0-4 index -> hardware AGC-fix index -1..3 */
     dfDat.liveRaw = (U8)Rfic_GetRssiVal();
     dfDat.peakRaw = dfDat.liveRaw;
 
@@ -47,6 +48,7 @@ extern void Df_ExitMode(void)
 {
     g_sysRunPara.sysRunMode = MODE_MAIN;
     g_sysRunPara.moniFlag = 0;
+    Rfic_SetAutoGain();   /* leave DF's manual gain override behind for every other mode */
     RF_RxEnd();
     SpeakerSwitch(OFF);
     RF_PowerSet(g_ChannelVfoInfo.BandFlag, PWR_OFF);
@@ -101,6 +103,7 @@ extern void KeyProcess_Df(U8 keyEvent)
             else
             {
                 dfDat.sensitivityIdx = newIdx;
+                Rfic_SetManualGain(dfDat.sensitivityIdx - 1);
                 BeepOut(BEEP_FASTSW);
                 DisplayDf();
             }
@@ -115,6 +118,7 @@ extern void KeyProcess_Df(U8 keyEvent)
             else
             {
                 dfDat.sensitivityIdx = newIdx;
+                Rfic_SetManualGain(dfDat.sensitivityIdx - 1);
                 BeepOut(BEEP_FASTSW);
                 DisplayDf();
             }

@@ -113,6 +113,8 @@ extern void  Rfic_SetScramble(U8 group, U32 freq);
 extern U16 Rfic_GetRssiVal(void);
 extern U8  Rfic_GetNoiseVal(void);
 extern U16 Rfic_GetTail(void);
+extern void Rfic_SetManualGain(S8 idx);
+extern void Rfic_SetAutoGain(void);
 
 extern void Rfic_VoxSet( U8  voxLv );
 extern void Rfic_MicIn_Enable(void);
@@ -150,6 +152,7 @@ extern U8  Rfic_ReadFskData(U16 *pData);
 extern void Rfic_EnterMeshMode(U8 flagTx);
 extern U8   Rfic_MeshTransmit(U16 *pData);
 extern U8   Rfic_ReadMeshData(U16 *pData);
+extern U16  Rfic_MeshLastStatus(void);   /* DEBUG: raw reg 0x0B from the last Rfic_ReadMeshData() call */
 /*****************************************************************/
 /*                            DTMF                               */
 /*****************************************************************/

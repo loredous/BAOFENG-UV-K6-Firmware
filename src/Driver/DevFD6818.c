@@ -941,6 +941,44 @@ U8  Rfic_GetNoiseVal(void)
     return temp;
 }
 
+/* REG_7E bit15: 0 = auto AGC (chip walks the gain table in Rfic_Init() on
+   its own), 1 = fixed gain. Bits 14-12 select the fixed gain-table row:
+   0-3 read back REG_10-REG_13, any negative value reads REG_14 - the same
+   five rows Rfic_Init() already programs, just manually selected instead
+   of auto-picked. Nothing else in this firmware touches REG_7E, so bits
+   11-0 (AGC status/RX DC filter bandwidth) are preserved read-modify-write. */
+#define RFIC_AGC_FIX_BIT   (1u << 15)
+#define RFIC_AGC_IDX_MASK  (0x7u << 12)
+
+void Rfic_SetManualGain(S8 idx)
+{
+    U16 regVal;
+
+    if (idx < -1)
+    {
+        idx = -1;
+    }
+    else if (idx > 3)
+    {
+        idx = 3;
+    }
+
+    regVal = Rfic_ReadWord(0x7E);
+    regVal = (regVal & ~RFIC_AGC_FIX_BIT & ~RFIC_AGC_IDX_MASK)
+             | RFIC_AGC_FIX_BIT
+             | (((U16)idx & 0x7u) << 12);
+    Rfic_WriteWord(0x7E, regVal);
+}
+
+void Rfic_SetAutoGain(void)
+{
+    U16 regVal;
+
+    regVal = Rfic_ReadWord(0x7E);
+    regVal = (regVal & ~RFIC_AGC_FIX_BIT & ~RFIC_AGC_IDX_MASK) | (0x3u << 12);
+    Rfic_WriteWord(0x7E, regVal);
+}
+
 
 /***********************************************************************
 * 函  数  名：Rfic_SQLSetup

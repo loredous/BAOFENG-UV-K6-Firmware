@@ -5,12 +5,10 @@
 
 int main(void)
 {
-    char buf[16];
-
-    /* sensitivity stepping + clamping */
-    assert(DfLogic_SensitivityUp(3) == 4);
+    /* sensitivity stepping + clamping, across the 5 real gain steps */
+    assert(DfLogic_SensitivityUp(2) == 3);
     assert(DfLogic_SensitivityUp(DF_SENS_MAX_IDX) == DF_SENS_MAX_IDX);
-    assert(DfLogic_SensitivityDown(3) == 2);
+    assert(DfLogic_SensitivityDown(2) == 1);
     assert(DfLogic_SensitivityDown(DF_SENS_MIN_IDX) == DF_SENS_MIN_IDX);
 
     /* peak hold */
@@ -23,22 +21,9 @@ int main(void)
     assert(DfLogic_BarFillPx(255, 50) == 50);
     assert(DfLogic_BarFillPx(128, 255) == 128);
 
-    /* scaled formatting across all six decades, raw = 255 */
-    DfLogic_FormatScaled(buf, 255, 0); assert(strcmp(buf, "0.255") == 0);
-    DfLogic_FormatScaled(buf, 255, 1); assert(strcmp(buf, "2.55") == 0);
-    DfLogic_FormatScaled(buf, 255, 2); assert(strcmp(buf, "25.5") == 0);
-    DfLogic_FormatScaled(buf, 255, 3); assert(strcmp(buf, "255") == 0);
-    DfLogic_FormatScaled(buf, 255, 4); assert(strcmp(buf, "2550") == 0);
-    DfLogic_FormatScaled(buf, 255, 5); assert(strcmp(buf, "25500") == 0);
-
-    /* small raw value, zero-padding at the low end */
-    DfLogic_FormatScaled(buf, 5, 0); assert(strcmp(buf, "0.005") == 0);
-    DfLogic_FormatScaled(buf, 5, 1); assert(strcmp(buf, "0.05") == 0);
-    DfLogic_FormatScaled(buf, 5, 2); assert(strcmp(buf, "0.5") == 0);
-    DfLogic_FormatScaled(buf, 0, 3); assert(strcmp(buf, "0") == 0);
-
-    /* label table lines up with the index used elsewhere */
-    assert(strcmp(DfSensLabel[DF_SENS_DEFAULT_IDX], "x1") == 0);
+    /* label table lines up with the index used elsewhere: default is max gain */
+    assert(strcmp(DfSensLabel[DF_SENS_DEFAULT_IDX], "-7dB") == 0);
+    assert(strcmp(DfSensLabel[DF_SENS_MIN_IDX], "-79dB") == 0);
 
     printf("all dflogic tests pass\n");
     return 0;
