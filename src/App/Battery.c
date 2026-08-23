@@ -1,6 +1,6 @@
 #include "includes.h"
 
-const U8 TH_BATT_TAB[7] = { 130, 139, 147, 156, 165, 183 };
+const U8 TH_BATT_TAB[7] = { 130, 139, 147, 156, 165, 183, 195 };
 const U8 *battIcon[] = {iconBatt1,iconBatt2,iconBatt3,iconBattFull,iconBattEmpty};
 STR_BATTERY battery;
 STR_POWERSAVE powerSave; 
@@ -170,6 +170,16 @@ extern Boolean CheckPowerBusy(void)
 
 extern void PowerSaveTask(void)
 {
+    if (MESH_ENABLED())
+    {
+        return;   /* Mesh needs to keep receiving; disable power-save duty cycling */
+    }
+
+    if (g_sysRunPara.sysRunMode == MODE_DF)
+    {
+        return;   /* DF meters live RSSI; duty cycling the receiver would corrupt the readings */
+    }
+
     if(alarmDat.alarmStates || g_sysRunPara.sysRunMode == MODE_SCAN)
     {//在报警模式或者是在扫描模式不省电
         return;

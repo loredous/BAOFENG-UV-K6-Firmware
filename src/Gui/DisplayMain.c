@@ -78,6 +78,11 @@ extern void DisplayStateBar(void)
 
     DisplayBattaryFlag(0);
 
+    if (MESH_ENABLED() && meshDat.unreadCnt != 0)
+    {
+        LCD_DisplayPicture(0,99,ICON_MESH_SIZEX,ICON_MESH_SIZEY,iconMeshMsg,LCD_DIS_NORMAL);
+    }
+
     LCD_UpdateStateBar();
 }
 

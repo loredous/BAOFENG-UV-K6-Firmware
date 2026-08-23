@@ -64,7 +64,7 @@ extern void BeepOut(ENUM_BEEPMODE beepmode)
                 {
                     Rfic_RxTxOnOffSetup(RFIC_RXON);
                     Rfic_SetAfout(ON);
-                    SpeakerSwitch(OFF);
+                    SpeakerSwitch(ON);
                 }
                 else
                 {

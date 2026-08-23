@@ -143,6 +143,17 @@ extern void Radio_EnterTxMode(void)
     ClearDisANIFlag();
     GetDtmfEditCode();
 
+    if(g_sysRunPara.sysRunMode == MODE_DF)
+    {   /* Refuse PTT from the DF screen: exiting DF here would restore the
+           underlying channel's TX frequency (Df_ExitMode() -> Radio_SwitchChannelOrVfo())
+           and key up on that instead of the frequency the meter is displaying. */
+        WaitPttRelease();
+        ResetTimeKeyLockAndPowerSave();
+        ResetDtmfEditCode();
+        RxReset();   /* WaitPttRelease() leaves the RFIC idle; RxReset() -> RF_RxTask() re-arms RX_MONI so DF's monitor audio comes back without waiting for a frequency change */
+        return;
+    }
+
     ExitAllFunction(0);
     if(g_sysRunPara.sysRunMode == MODE_SCAN)
     {
@@ -316,7 +327,7 @@ extern void RF_TxTask(void)
             
             g_sysRunPara.rfTxFlag.totTime = g_radioInform.totLevel*150;
             g_rfTxState = WAIT_PTT_RELEASE;
-            if(SetAlarmCode() == FALSE)
+            if(SetAlarmCode() == FALSE && !meshDat.txInProgress)
             {
                 if(g_sysRunPara.txDtmfCode.codeLen)
                 {
@@ -361,7 +372,10 @@ extern void RF_TxTask(void)
            Rfic_SetPA(0);
            Rfic_RxTxOnOffSetup(RFIC_IDLE);
            ResetTimeKeyLockAndPowerSave();
-           DisplayHomePage();
+           if(g_sysRunPara.sysRunMode != MODE_MESH)
+           {//In Mesh mode the main screen isn't the current screen; redrawing it would overwrite the SENT prompt/inbox
+               DisplayHomePage();
+           }
            RF_PowerSet(g_ChannelVfoInfo.BandFlag,PWR_OFF);
            g_rfTxState = TX_READY;
            g_rfState = RF_RX;
@@ -494,7 +508,21 @@ extern void RF_RxTask(void)
     {
         return;
     }
-    
+
+    if(meshDat.state == MESH_ARMED)
+    {
+        /* The RFIC is currently latched into FSK/mesh demod mode (Rfic_EnterMeshMode()),
+           not FM. Running the normal squelch-break state machine here would treat the
+           incoming FSK burst as a voice carrier: it opens the speaker/LED, and once the
+           carrier drops it resets g_rfRxState to RX_READY, which makes the RX_READY case
+           call Rfic_ConfigRxMode() and reprogram reg 0x58 back to FM mode. Since RF_Task()
+           always runs before MeshTask() in App_10msTask(), that reconfigure would win the
+           race against MeshTask() reading the just-completed frame out of the FIFO, so the
+           message is silently lost. Leave the RFIC alone while Mesh owns it; MeshTask()
+           drives RX_READY via RxReset() itself once it releases control. */
+        return;
+    }
+
     switch(g_rfRxState)
     {
         case RX_READY:

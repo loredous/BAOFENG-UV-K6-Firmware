@@ -4,6 +4,45 @@ extern void SysTickHandler(void)
 {
     g_msCont++;
     g_msFlag = TRUE;
+
+    /* Mesh software timers, in ms (must be decremented at the 1 ms tick level) */
+    if (meshDat.backoffTime != 0)
+    {
+        meshDat.backoffTime--;
+    }
+    if (meshDat.relayDeadline != 0)
+    {
+        meshDat.relayDeadline--;
+    }
+    if (meshDat.popupTime != 0)
+    {
+        meshDat.popupTime--;
+    }
+    if (meshDat.composeTapTime != 0)
+    {
+        meshDat.composeTapTime--;
+    }
+    if (meshDat.rxTimeout != 0)
+    {
+        meshDat.rxTimeout--;
+    }
+    if (meshDat.ackBackoff != 0)
+    {
+        meshDat.ackBackoff--;
+    }
+    if (meshDat.sendAckWait != 0)
+    {
+        meshDat.sendAckWait--;
+    }
+    if (meshDat.beaconRelayBackoff != 0)
+    {
+        meshDat.beaconRelayBackoff--;
+    }
+    if (meshDat.beaconRelayDeadline != 0)
+    {
+        meshDat.beaconRelayDeadline--;
+    }
+
     if(g_msCont >= 10)
     {
         g_msCont = 0;
@@ -26,6 +65,11 @@ extern void SysTickHandler(void)
             {
                 g_100msCont = 0;
                 g_500msFlag = TRUE;
+                meshDat.uptimeHalfSec++;
+                if (meshDat.beaconTxHalfSecLeft != 0)
+                {
+                    meshDat.beaconTxHalfSecLeft--;
+                }
             }
 
             if(g_sysRunPara.rfTxFlag.totTime)

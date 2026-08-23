@@ -204,6 +204,10 @@ void ChangePos(U8  flag)
     }
     else
     {
+        if(g_inputbuf.pos == 0)
+        {
+            return;
+        }
         if(g_inputbuf.buf[g_inputbuf.pos-1] > 0x80)
         {
             if(g_inputbuf.pos <= 2)

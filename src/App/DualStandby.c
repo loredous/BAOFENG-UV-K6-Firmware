@@ -11,6 +11,16 @@ extern void DualChannelSwitch2Main(void)
 
 extern void DualStandbyWorkON(void)
 {
+    if(MESH_ENABLED())
+    {
+        /* Dual Watch periodically reassigns g_CurrentVfo/g_rfRxState on its own
+           50ms timer (see DualStandbyTask()) with no knowledge of Mesh. There are
+           only two VFO sides total, so whichever side Mesh listens on is always
+           one of the two sides Dual Watch alternates onto -- the two features
+           fight over the single demodulator. Don't let Dual Watch engage while
+           Mesh is on; it'll resume automatically once Mesh is disabled. */
+        return;
+    }
     if((g_radioInform.dualRxFlag == 1) && (alarmDat.alarmStates == 0))
     {
         dualStandby.dualOnFlag = ON;
@@ -40,7 +50,14 @@ extern void ResetDualRxTime(void)
 
 extern void DualStandbyTask(void)
 {
-    
+    if(MESH_ENABLED())
+    {
+        /* Force it off even if it was already running when Mesh got turned on
+           (e.g. via the menu) -- see the comment in DualStandbyWorkON(). */
+        dualStandby.dualOnFlag = OFF;
+        return;
+    }
+
     if(dualStandby.dualOnFlag == OFF || dualStandby.dualRxTime)
     {//双守模式未开启
         return;

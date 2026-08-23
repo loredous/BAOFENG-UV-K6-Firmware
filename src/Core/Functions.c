@@ -26,6 +26,18 @@ extern void ExitAllFunction(U8 flag)
         }
     }
 
+    if(g_sysRunPara.sysRunMode == MODE_MESH && meshDat.txInProgress == 0)
+    {//Mesh mode: fall back to the main screen on a PTT-style preemption. If txInProgress is
+     //set, this call came from Radio_EnterTxMode() inside Mesh_TxMessage() itself, so don't tear down our own mode
+        Mesh_ExitMode();
+    }
+
+    if(g_sysRunPara.sysRunMode == MODE_DF)
+    {//DF mode: fall back to the main screen on a PTT-style preemption so the meter
+     //stops sampling and redrawing over the TX screen
+        Df_ExitMode();
+    }
+
     if(g_sysRunPara.sysRunMode == MODE_MENU)
     {
         Menu_ExitMode();

@@ -135,6 +135,10 @@ extern const U8 iconWorkWeather[];
 #define ICON_MENU_SEL_SIZEY       9
 extern const U8 iconMenuSel[];
 
+#define ICON_MESH_SIZEX           8
+#define ICON_MESH_SIZEY           8
+extern const U8 iconMeshMsg[];
+
 extern const U8 *iconNumTable_12X13[];
 extern const U8 *iconNumTable_6X7[];
 

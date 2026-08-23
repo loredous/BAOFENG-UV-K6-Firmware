@@ -8,6 +8,7 @@ static U8 catRxBuf[CAT_BUF_LEN];
 static U8 catRxLen;
 static U8 catCollecting;
 static U8 catLineReady;
+static U8 catMeshDebugEn;   // 0 (default) = mesh RX debug bytes ('0'/'c'/'R'/'T') suppressed; set via "$D1"
 
 /*********************************************************************
 * Function: CatUartRxByte
@@ -189,21 +190,39 @@ static void CatSetPower(U8 side, U8 value)
     g_ChannelVfoInfo.chVfoInfo[side].txPower = value;
 
     // Per-channel/VFO settings must land in both the decoded copy above and the matching
-    // raw flash record, low nibble preserved -- same pattern as the S_TXPR menu handler.
+    // raw flash record. The scramble code lives in the high nibble of the raw txPower byte
+    // (see ChannleVfoDataInit in Radio.c), so preserve it and only replace the power bit.
     if(g_ChannelVfoInfo.chVfoInfo[side].chVfoMode == CHAN_MODE)
     {
-        g_ChannelVfoInfo.channelInfo[side].txPower = (g_ChannelVfoInfo.channelInfo[side].txPower & 0x0f) | value;
+        g_ChannelVfoInfo.channelInfo[side].txPower = (g_ChannelVfoInfo.channelInfo[side].txPower & 0xF0) | value;
         Flash_SaveChannelData(g_ChannelVfoInfo.channelNum[side], (U8 *)&g_ChannelVfoInfo.channelInfo[side].rxFreq, g_ChannelVfoInfo.chVfoInfo[side].channelName);
     }
     else
     {
-        g_ChannelVfoInfo.vfoInfo[side].txPower = (g_ChannelVfoInfo.vfoInfo[side].txPower & 0x0f) | value;
+        g_ChannelVfoInfo.vfoInfo[side].txPower = (g_ChannelVfoInfo.vfoInfo[side].txPower & 0xF0) | value;
         Flash_SaveVfoData(side);
     }
 
     RxReset();
     DisplayRadioHome();
 
+    CatSendStr((U8 *)"OK\r\n");
+}
+
+static void CatSendMeshDebug(void)
+{
+    CatSendStr(catMeshDebugEn ? (U8 *)"1\r\n" : (U8 *)"0\r\n");
+}
+
+static void CatSetMeshDebug(U8 value)
+{
+    if(value > 1)
+    {
+        CatSendStr((U8 *)"ERR\r\n");
+        return;
+    }
+
+    catMeshDebugEn = value;
     CatSendStr((U8 *)"OK\r\n");
 }
 
@@ -279,10 +298,35 @@ static void CatProcessLine(U8 *line)
                 CatSendStr((U8 *)"ERR\r\n");
             }
             break;
+        case 'D':
+            arg = &line[1];
+            if(arg[0] == 0)
+            {
+                CatSendMeshDebug();
+            }
+            else if((arg[0] == '0' || arg[0] == '1') && arg[1] == 0)
+            {
+                CatSetMeshDebug(arg[0] - '0');
+            }
+            else
+            {
+                CatSendStr((U8 *)"ERR\r\n");
+            }
+            break;
         default:
             CatSendStr((U8 *)"ERR\r\n");
             break;
     }
+}
+
+/*********************************************************************
+* Function: CatMeshDebugEnabled
+* Description: Whether the "$D1" CAT command has enabled mesh RX debug
+*              output; disabled by default so normal operation stays silent
+***********************************************************************/
+extern Boolean CatMeshDebugEnabled(void)
+{
+    return catMeshDebugEn ? TRUE : FALSE;
 }
 
 /*********************************************************************

@@ -55,6 +55,45 @@ python3 tools/baocat.py -a                    # read the active VFO (A or B)
 python3 tools/baocat.py -a B                  # switch the active VFO to B
 ```
 
+### Mesh Messaging (FSK)
+
+The radio can send and relay short text messages to other radios over the FD6818's built-in FSK modem — no additional hardware. Messages are 1200 bps FSK bursts on the current mesh frequency, flood-relayed hop-by-hop (Meshtastic-style) up to a configurable TTL so out-of-range radios can be reached via intermediate ones; every frame carries the originator's callsign and gets restamped with each relay's callsign. See [`docs/superpowers/specs/2026-08-16-fsk-mesh-messaging-design.md`](docs/superpowers/specs/2026-08-16-fsk-mesh-messaging-design.md) for the full protocol, legal analysis, and design rationale.
+
+**Menu items** (`MENU` → scroll to just before `VERSION`):
+
+| Item | Values | Default |
+|---|---|---|
+| `MESH` | OFF / ON | OFF |
+| `MESH TTL` | 0–7 (0 = originate only, never relay) | 3 |
+| `MESH VFO` | ACTIVE / A / B — which side the modem listens/transmits on | ACTIVE |
+| `MESH CALLSIGN` | 6-character text field; A–Z and 0–9 only, other characters are dropped on save | blank |
+
+**Opening the messenger:** assign the `MESH` function to a side key via the `PF1` / `PF1 LONG PRESS` / `PF2` menu items (the same list `SCAN`/`VOX`/`FM`/`SOS` live in) and press it from the main screen.
+
+**Screens and keys:**
+- **Inbox** (up to 10 messages, newest first, RAM only): `Up`/`Down` scroll, `Menu` opens the selected message, `*` starts a new message, `Exit` leaves the messenger.
+- **Read view:** the full 48-character message text (3 rows of 20) plus a "via `CALLSIGN`" line when it arrived through a relay. `Exit` returns to the inbox.
+- **Composer:** old-style multi-tap keypad text entry — `2`–`9` cycle letters (pause 2 s, or press a different key, to advance to the next character — so `HELLO` is `44 33 555 <pause> 555 666`), `0` = space, `*` cycles punctuation, `#` backspaces, `Menu` sends (shows `SENT`, `BUSY` if the channel wasn't clear — retry — or `TX DISABLED` if transmitting is refused on this band/frequency), `Exit` cancels.
+
+**Legal notes (US Part 97):** narrowband FSK data is permitted on 2 m/70 cm amateur allocations at these bit rates, but it is not legal on FRS/GMRS/MURS — that's on the operator, same as voice. The on-air protocol is fully documented in the design spec above (§97.113(a)(4)). The FD6818 scrambler is forced off whenever the modem is in FSK mode. Every frame self-identifies with a callsign (§97.119): transmitting (originating or relaying) is refused with a `SET CALLSIGN` prompt until `MESH CALLSIGN` is set; receiving works with a blank callsign.
+
+**Other behavior to know:**
+- The inbox lives in RAM only and is cleared on power-off/reset by design — nothing is written to flash.
+- A message arriving while another is still queued for relay: the relay is dropped if it cannot be sent within 3 seconds.
+- The protocol codec has host-side unit tests: `make test` (native `gcc`, no radio or ARM toolchain needed).
+- Turning `MESH` on disables the radio's RX power-save duty cycling (a burst arriving during a sleep window would be lost), which costs battery life while mesh is enabled.
+
+**Hardware verification checklist.** This feature was implemented and host-tested (protocol framing/CRC unit tests, both firmware build systems) without an attached radio, so the following need bench confirmation before/while relying on it in the field — none of these have been verified on real hardware yet:
+- Two radios on the same frequency: send, receive, inbox, receive popup, and the unread indicator (envelope) in the status bar all work end to end. The envelope is a presence indicator only — v1 does not show a count.
+- FSK FIFO word byte order: if a received callsign shows up byte-swapped, swap the packing in `MeshProto_BytesToWords`/`MeshProto_WordsToBytes` (`src/App/MeshProto.c`).
+- Voice RX/squelch behaves normally with the FSK demod armed for mesh listening; if it doesn't, fall back to arming the demod only while squelch is closed.
+- FSK FIFO depth: `Rfic_MeshTransmit` pushes all 32 words before asserting `fsk_tx_en` (the vendor path pushes 8). If the FD6818 FIFO is shallower than 64 B, frames truncate silently — the most likely cause of "nothing works".
+- `Rfic_MeshTransmit`'s fixed 520 ms TX hold (`src/Driver/DevFD6818.c`) is enough to clock out a full 64-byte frame at 1200 bps without truncation; raise it if frames get cut short on air.
+- `g_radioInform.sqlLevel == 0` is expected to skip busy-channel detection entirely (treat channel as always clear) — confirm that's the intended behavior at squelch level 0.
+- Three-radio relay test: dedup (no relay storms), the "via `CALLSIGN`" display, and TTL exhaustion (TTL 0 frames never relayed).
+- Interaction sweep with mesh on and off: scan, dual-watch, FM mode, DTMF, VOX, TOT, PTT mid-receive, and TX band gating all behave the same as with mesh off.
+- CPS codeplug round-trip (read, write back) with mesh config set — callsign/TTL/VFO survive, confirming the spare-byte layout in `STR_RADIOINFORM` round-trips opaquely through the existing CPS protocol.
+
 ### English-Translated Bootloader (`BFK6_Bootloader_en.exe`)
 
 The stock `BFK6_Bootloader.exe` flashing tool ships with a Chinese-only UI. This fork bundles an English-localized build, `BFK6_Bootloader_en.exe`, produced by directly translating the original tool's UI resources — it's a drop-in replacement with the same flashing workflow, just in English. See the [Uploading](#uploading) section below.

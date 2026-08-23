@@ -69,7 +69,7 @@ This extracts to your home directory and only touches `PATH` — no system packa
 Every `.c` starts with `#include "includes.h"`, which pulls in *every* module header plus the global state. There are no per-module include lists — a new header must be added to `src/Common/Includes.h` (and `-I` paths in both `Makefile` and `platformio.ini` if it lives in a new directory).
 
 ### Cooperative scheduler (no RTOS)
-`SysTick_Handler` → `SysTickHandler()` (`src/Driver/Systick.c`) ticks at 1 kHz. It sets `g_msFlag` / `g_10msFlag` / `g_50msFlag` / `g_100msFlag` / `g_500msFlag` and decrements essentially every software timer in the firmware (TOT, power save, backlight, DTMF match, scan dwell, menu exit, VOX delays…). `main()` polls those flags and dispatches to `App_10msTask` / `App_50msTask` / `App_100msTask` / `App_500msTask` in `src/App/AppTask.c`, then always runs `AppRunTask()` and `AlarmTask()`.
+`SysTick_Handler` → `SysTickHandler()` (`src/Driver/Systick.c`) ticks at 1 kHz. It sets `g_msFlag` / `g_10msFlag` / `g_50msFlag` / `g_100msFlag` / `g_500msFlag` and decrements essentially every software timer in the firmware (TOT, power save, backlight, DTMF match, scan dwell, menu exit, VOX delays…). `main()` polls those flags and dispatches to `App_10msTask` / `App_50msTask` / `App_100msTask` / `App_500msTask` in `src/App/AppTask.c`, then always runs `AppRunTask()` and `AlarmTask()`. `MeshTask()` (FSK mesh messaging, `MODE_MESH`) rides on the 10 ms task.
 
 **Timer semantics:** a "timer" is a `U16` counted down by the ISR; consumers test for zero. If you add one, decrement it in `SysTickHandler` at the right cadence.
 
@@ -80,10 +80,10 @@ Every `.c` starts with `#include "includes.h"`, which pulls in *every* module he
 ### Layers (`src/`)
 | Dir | Role |
 |---|---|
-| `App/` | Modes/features: main screen, menu, scan, search, FM, weather, DTMF, alarm, dual-watch, stopwatch, battery |
+| `App/` | Modes/features: main screen, menu, scan, search, FM, weather, DTMF, alarm, dual-watch, stopwatch, battery, mesh messaging (`AppMesh.c` mode/TX/RX logic, `MeshProto.c` host-testable frame codec) |
 | `Core/` | `Radio.c` (channel/VFO data model + tuning), `RadioTask.c` (RX/TX state machines), `Functions.c` (misc UI-level actions) |
 | `Driver/` | Chip drivers: `DevFD6818` (RF transceiver), `Sc5260` (LCD), `NorFlash` (SPI NOR), `Rda5807` (FM RX), `keyboard`, `key_ptt`, `Systick`, `crc`, `RadioDataStorage` / `RadioDataReset` (persistence) |
-| `Gui/` | Screen rendering into the LCD framebuffer |
+| `Gui/` | Screen rendering into the LCD framebuffer (`DisplayMesh.c` = mesh inbox/read/composer/popup) |
 | `CPS/` | `ProgromFlash.c` — the PC serial programming protocols |
 | `BSP/` | `Board.c` (clock/GPIO/SPI/USART/ADC init + ISRs), `BoardFun.c` (LEDs, backlight, speaker, RF power switching, power-off) |
 | `Voice/` | Beeps (`Beep.c`) and DMA-driven voice playback from SPI flash |
@@ -113,6 +113,7 @@ There is one shared mutable world, declared in `src/Common/Globe.h` and typed in
 - **`g_CurrentVfo`** — pointer into `chVfoInfo[]`. **Everything RF-facing dereferences this**, and dual-watch (`DualStandbyTask()`) repoints it to the *other* side between polls. Call `DualStandbyWorkOFF()` before any operation that assumes `g_CurrentVfo == &chVfoInfo[switchAB]` — the existing code does this religiously.
 - `g_sysRunPara` (`STR_SYSTEM`) — run-time state: mode, RX/TX flag structs, moni, LED, battery.
 - `g_rfState` / `g_rfRxState` / `g_rfTxState`, `g_scanInfo`, `g_menuInfo`, `g_keyScan`, `g_inputbuf`, `dualStandby`, `alarmDat`, `dtmfInfo`, `bandRang`, `g_rfMoudel`.
+- **`meshDat` / `meshInbox`** (`src/App/AppMesh.h`) — RAM-only mesh runtime state (mode screen, arm state, timers, compose buffer, pending relay) plus a 10-slot inbox; never persisted, cleared at power-on.
 
 ## Frequency representation (get this wrong and nothing works)
 
@@ -150,7 +151,7 @@ Four index-aligned tables must be edited together for any menu change:
 | `src/App/AppMenu.c` — `Menu_SaveSelectItem()` | commit `selectedItem` back into `g_radioInform` / `chVfoInfo` / raw records |
 | `src/Gui/DisplayMenu.c` — `Menu_GetSubItemString()` | render the selected value |
 
-`MENU_MAX_CNT` (`DisplayMenu.h`, currently 55) bounds scrolling and numeric jump; the tables currently hold **56** rows, so the last one (`S_INFO`/"VERSION") is unreachable in the menu. Bump `MENU_MAX_CNT` when adding items.
+`MENU_MAX_CNT` (`DisplayMenu.h`, currently 60) bounds scrolling and numeric jump; the tables currently hold **60** rows, so the last one (`S_INFO`/"VERSION") is reachable. Bump `MENU_MAX_CNT` when adding items.
 
 Per-channel settings must be written to **both** the decoded copy (`chVfoInfo[switchAB]`) **and** the raw record (`channelInfo[]` in channel mode, `vfoInfo[]` in VFO mode) — see the `S_WN`/`S_TXPR` cases for the pattern.
 
@@ -219,7 +220,8 @@ CRC (`CRC_ValidationCalc`) covers `cmd` through the last data byte. Commands: `0
 ## Conventions & gotchas
 
 - **Mixed file encodings.** `src/App/AppMenu.c`, `src/Gui/DisplayMain.c` and `src/Gui/DisplayMenu.c` are **GB2312/GB18030** (Chinese comments and UI strings); everything else is UTF-8/ASCII. Do not rewrite these files wholesale or normalize their encoding — targeted edits only, and read them with `iconv -f GB18030 -t UTF-8` when you need the comments. Menu labels carry both `nameEn` and `nameCn`.
-- Comments are predominantly Chinese; the function-header block comment style (`函 数 名` / `功能描述` / `输入参数`) is the house style for new driver-level functions.
+- **Editing the GB18030 files above.** A normal text-editing tool (this includes the Edit tool) round-trips the whole file through its own decode/encode and assumes UTF-8, which silently corrupts every Chinese string in the file even when the actual old/new text you're touching is pure ASCII — this happened while building the mesh-messaging feature (`git diff --stat` showed hundreds of spurious insertions/deletions, and `iconv -f GB18030 -t UTF-8` failed with "illegal input sequence"). Edit these files only via raw byte-level I/O (e.g. Python `open(path,'rb')`/`open(path,'wb')`, locating insertion points by `bytes.find()` on an ASCII anchor and splicing in new ASCII byte sequences) so no existing byte is ever decoded/re-encoded, and verify afterward with `iconv -f GB18030 -t UTF-8 <file> > /dev/null` (must exit 0) plus a `git diff --stat` sanity check that only the intended lines changed.
+- The vendor code's comments are predominantly Chinese. **All new comments we add must be in English** — do not write Chinese comments to "match the surrounding style", and do not mechanically translate existing vendor comments in files you aren't otherwise changing. For new driver-level functions you may keep the vendor's block-comment *shape* (name / purpose / parameters) but with English text.
 - `extern` is used on function *definitions*, not just declarations, throughout. Match it.
 - Types are the `U8/U16/U32/S8…/Boolean` aliases from `PublType.h`, not `uint8_t`, outside the vendor libraries.
 - Bitfield unions (`ChParaFlag1`, `VfoParaFlag1`, `UNION_FLAG*`) map directly onto flash bytes — bit positions are documented in the `PublType.h` comments and are part of the codeplug format.

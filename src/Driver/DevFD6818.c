@@ -491,6 +491,11 @@ U8 Rfic_GetTxPAPara(void)
         }
         bufAPC = TXPWR_V_136[g_CurrentVfo->txPower];
     }
+    else
+    {
+        index = 0;
+        bufAPC = TXPWR_V_136[g_CurrentVfo->txPower];
+    }
     return bufAPC[index];
 }
 
@@ -936,6 +941,44 @@ U8  Rfic_GetNoiseVal(void)
     return temp;
 }
 
+/* REG_7E bit15: 0 = auto AGC (chip walks the gain table in Rfic_Init() on
+   its own), 1 = fixed gain. Bits 14-12 select the fixed gain-table row:
+   0-3 read back REG_10-REG_13, any negative value reads REG_14 - the same
+   five rows Rfic_Init() already programs, just manually selected instead
+   of auto-picked. Nothing else in this firmware touches REG_7E, so bits
+   11-0 (AGC status/RX DC filter bandwidth) are preserved read-modify-write. */
+#define RFIC_AGC_FIX_BIT   (1u << 15)
+#define RFIC_AGC_IDX_MASK  (0x7u << 12)
+
+void Rfic_SetManualGain(S8 idx)
+{
+    U16 regVal;
+
+    if (idx < -1)
+    {
+        idx = -1;
+    }
+    else if (idx > 3)
+    {
+        idx = 3;
+    }
+
+    regVal = Rfic_ReadWord(0x7E);
+    regVal = (regVal & ~RFIC_AGC_FIX_BIT & ~RFIC_AGC_IDX_MASK)
+             | RFIC_AGC_FIX_BIT
+             | (((U16)idx & 0x7u) << 12);
+    Rfic_WriteWord(0x7E, regVal);
+}
+
+void Rfic_SetAutoGain(void)
+{
+    U16 regVal;
+
+    regVal = Rfic_ReadWord(0x7E);
+    regVal = (regVal & ~RFIC_AGC_FIX_BIT & ~RFIC_AGC_IDX_MASK) | (0x3u << 12);
+    Rfic_WriteWord(0x7E, regVal);
+}
+
 
 /***********************************************************************
 * 函  数  名：Rfic_SQLSetup
@@ -951,6 +994,7 @@ void Rfic_SQLSetup()
     U16 FREQ_TEMP;
 
     UINT_BUFF = TH_SQL_TAB[g_radioInform.sqlLevel];
+    i = TH_SQL_TAB_MUTE[g_radioInform.sqlLevel];
     FREQ_TEMP = g_CurrentVfo->rx->frequency / 100000;
     if(g_CurrentVfo->rx->frequency >= 40000000)
     {
@@ -1263,6 +1307,98 @@ U8  Rfic_ReadFskData(U16 *pData)
     }
 }
 
+/*****************************************************************/
+/*                            MESH                              */
+/*****************************************************************/
+#define MESH_FRAME_BYTES_RF   16     /* the FD6818's real FSK FIFO depth -- confirmed by bench
+                                         testing; a 64-byte frame silently repeated its first
+                                         word after byte 16 on every reception */
+#define MESH_FRAME_WORDS_RF   8
+
+/****************************************************************************
+* Function: Rfic_EnterMeshMode
+* Purpose: Enter Mesh text-message FSK mode (fixed 16-byte frame -- the
+*          FD6818's real FSK FIFO depth). The flagTx parameter is kept for
+*          API symmetry.
+****************************************************************************/
+void Rfic_EnterMeshMode(U8 flagTx)
+{
+    (void)flagTx;                                  /* Parameter kept for symmetry with the vendor API */
+
+    Rfic_WriteWord(0x58, 0x00C1);                 /* FSK 1200bps mode */
+    Rfic_WriteWord(0x70, 0x00E0);                 /* Gain */
+    Rfic_WriteWord(0x72, FSK_BAUD);               /* 1200bps */
+    Rfic_WriteWord(0x5C, 0x5665);                 /* Sync word */
+    Rfic_WriteWord(0x5D, (MESH_FRAME_BYTES_RF - 1) << 8);
+
+    Rfic_WriteWord(0x59, REG_59 | 0x4000);        /* Clear FIFO */
+    Rfic_WriteWord(0x59, REG_59 | 0x1000);        /* Enable FSK RX */
+    Rfic_WriteWord(0x3F, 0x2000);
+}
+
+/****************************************************************************
+* Function: Rfic_MeshTransmit
+* Purpose: Transmit one 16-byte Mesh fragment, blocks for about 150ms.
+****************************************************************************/
+U8 Rfic_MeshTransmit(U16 *pData)
+{
+    U8 i;
+
+    Rfic_WriteWord(0x3F, 0x8000);
+    Rfic_WriteWord(0x59, REG_59 | 0x8000);
+    Rfic_WriteWord(0x59, REG_59);
+
+    for (i = 0; i < MESH_FRAME_WORDS_RF; i++)
+    {
+        Rfic_WriteWord(0x5F, pData[i]);
+    }
+    /* Settle time between loading the FIFO and asserting fsk_tx_en, matching the
+       vendor's own Rfic_MDC1200ToneTx() (same chip, same FIFO-load-then-tx_en
+       sequence) -- missing here previously, which corrupted the sync word/early
+       bytes: the receiver still saw a complete-length frame (Rfic_GetFskRxFlag()
+       true) but its hardware CRC check always failed. */
+    DelayMs(20);
+    Rfic_WriteWord(0x59, REG_59 | 0x0800);        /* fsk_tx_en */
+    DelayMs(150);                                 /* 16B*8bit/1200bps=107ms + preamble/sync margin */
+    Rfic_WriteWord(0x59, REG_59);
+    return 1;
+}
+
+/****************************************************************************
+* Function: Rfic_ReadMeshData
+* Purpose: Read one Mesh fragment. The return value (hardware CRC check bit)
+*          is unreliable -- confirmed on the bench to report failure on
+*          fragments whose bytes are provably intact -- and is not used for
+*          acceptance; see MeshProto_ParseFrame0()/MeshProto_ParseCont() in
+*          src/App/MeshProto.c for the real integrity check.
+****************************************************************************/
+static U16 s_meshLastStatus;   /* DEBUG: raw reg 0x0B captured by the last Rfic_ReadMeshData() call */
+
+U8 Rfic_ReadMeshData(U16 *pData)
+{
+    U8  i;
+    U16 temp;
+
+    for (i = 0; i < MESH_FRAME_WORDS_RF; i++)
+    {
+        pData[i] = Rfic_ReadWord(0x5F);
+    }
+
+    Rfic_WriteWord(0x02, 0x0000);
+    temp = Rfic_ReadWord(0x0B);
+    s_meshLastStatus = temp;      /* DEBUG: see Rfic_MeshLastStatus() */
+    if (temp & 0x10)
+    {
+        return 1;
+    }
+    return 0;
+}
+
+U16 Rfic_MeshLastStatus(void)     /* DEBUG: raw reg 0x0B from the last Rfic_ReadMeshData() call */
+{
+    return s_meshLastStatus;
+}
+
 
 #define MDC_LEN               14  // 0 - 127
 void Rfic_EnterMDC1200Mode(void)
@@ -1558,11 +1694,11 @@ U32 Rfic_GetCtsDcsData(void)
         cnt00 = 0;
         for(i = 0; i < 5; i++)
         {
-            if(buf[0] == 0xFF)
+            if(buf[i] == 0xFF)
             {
                 cntFF++;
             }
-            else if(buf[0] == 0x00)
+            else if(buf[i] == 0x00)
             {
                 cnt00++;
             }

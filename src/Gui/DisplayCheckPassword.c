@@ -6,6 +6,7 @@ extern void DisplayPassword(void)
     U8 i;
 
     memset(buf,'-',6);
+    buf[6] = 0;
 
     for(i=0;i<g_inputbuf.len;i++)
     {

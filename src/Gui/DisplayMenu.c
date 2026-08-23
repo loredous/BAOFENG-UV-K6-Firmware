@@ -64,6 +64,11 @@ const STR_MENU_ITEM MenuList[] =
     {vo_Null,    "Radio Interrupt","收音打断"},
     {vo_initialization,"Reset","恢复出厂设置"},
     {vo_Null,    "STOP WATCH","秒表功能"},
+    {vo_Null,    "MESH","MESH"},
+    {vo_Null,    "MESH TTL","MESH TTL"},
+    {vo_Null,    "MESH VFO","MESH VFO"},
+    {vo_Null,    "MESH CALLSIGN","MESH CALLSIGN"},
+    {vo_Null,    "MESH BEACON","MESH BEACON"},
     {vo_Null,    "VERSION","版本信息"},
 };
 
@@ -292,6 +297,8 @@ const String *SideKeyCnStr[] =
     "声控开关",
     "警报开关",
     "收音机开关",
+    "MESH",
+    "DF",
 };
 const String *SideKeyEnStr[] = 
 {
@@ -302,6 +309,8 @@ const String *SideKeyEnStr[] =
     "VOX On/Off",
     "Alarm on/off",
     "Radio on/off",
+    "MESH",
+    "DF",
 };
 
 const String *RxEndTailSelCnStr[] = 
@@ -804,6 +813,41 @@ extern void Menu_GetSubItemString(U8 menuIndex)
                 else
                 {
                     sprintf(disBuf,"%s",OnSelEnStr[g_menuInfo.selectedItem]);
+                }
+                break;
+            case S_MESH:
+                sprintf(disBuf, "%s", (g_menuInfo.selectedItem == 0) ? "OFF" : "ON");
+                break;
+            case S_MESHTTL:
+                sprintf(disBuf, "%d", g_menuInfo.selectedItem);
+                break;
+            case S_MESHVFO:
+            {
+                const char *vfoStr[3] = {"ACTIVE", "A", "B"};
+                sprintf(disBuf, "%s", vfoStr[g_menuInfo.selectedItem]);
+                break;
+            }
+            case S_MESHBEACON:
+            {
+                const char *beaconStr[4] = {"OFF", "150S", "300S", "600S"};
+                sprintf(disBuf, "%s", beaconStr[g_menuInfo.selectedItem]);
+                break;
+            }
+            case S_MESHCS:
+                {
+                    U8 i=0;
+                    memset(disBuf,0x00,16);
+                    if (MeshProto_CallsignValid(g_radioInform.meshCallsign))
+                    {
+                        for(i=0;i<6;i++)
+                        {
+                            if(g_radioInform.meshCallsign[i] == ' ')
+                            {
+                                break;
+                            }
+                            disBuf[i] = g_radioInform.meshCallsign[i];
+                        }
+                    }
                 }
                 break;
             case S_INFO:

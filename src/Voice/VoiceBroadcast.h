@@ -52,7 +52,7 @@ extern void AudioHard_Init(void);
 extern void Audio_PlayVoice(U8 Data);
 extern void Audio_PlayVoiceLock(U8 Data);
 extern void Audio_PlayNumInQueue(U8 Data);
-extern void Audio_PlayChanNum(U8 Data);	
+extern void Audio_PlayChanNum(U16 Data);
 
 extern U8 Audio_CheckBusy(void);
 extern void Audio_PlayStop(void);

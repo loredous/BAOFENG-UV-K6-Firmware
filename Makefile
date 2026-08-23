@@ -17,6 +17,11 @@ LDFLAGS = -mcpu=cortex-m0 -Os -Wl,--gc-sections,--relax -mthumb --specs=nosys.sp
 
 TARGET = bf_uvk6
 
+# Host unit tests (make test)
+CC_HOST = gcc
+HOST_CFLAGS = -std=gnu11 -Wall
+HOST_TESTDIR = build-host
+
 ifeq ($(OS),Windows_NT)
 TOP := $(dir $(realpath $(lastword $(MAKEFILE_LIST))))
 else
@@ -91,11 +96,13 @@ OBJS += src/Driver/Systick.o
 # Gui
 OBJS += src/Gui/DisplayBattery.o
 OBJS += src/Gui/DisplayCheckPassword.o
+OBJS += src/Gui/DisplayDf.o
 OBJS += src/Gui/DisplayDtmf.o
 OBJS += src/Gui/DisplayFm.o
 OBJS += src/Gui/DisplayInputbox.o
 OBJS += src/Gui/DisplayMain.o
 OBJS += src/Gui/DisplayMenu.o
+OBJS += src/Gui/DisplayMesh.o
 OBJS += src/Gui/DisplayPowerOn.o
 OBJS += src/Gui/DisplayScanQT.o
 OBJS += src/Gui/DisplaySearch.o
@@ -116,15 +123,19 @@ OBJS += src/BSP/kd32f328_it.o
 
 # App
 OBJS += src/App/AppAlarm.o
+OBJS += src/App/AppDf.o
+OBJS += src/App/DfLogic.o
 OBJS += src/App/AppDtmf.o
 OBJS += src/App/AppFm.o
 OBJS += src/App/AppMain.o
 OBJS += src/App/AppMenu.o
+OBJS += src/App/AppMesh.o
 OBJS += src/App/AppMoni.o
 OBJS += src/App/AppScan.o
 OBJS += src/App/AppScanQT.o
 OBJS += src/App/AppSearch.o
 OBJS += src/App/AppStopWatch.o
+OBJS += src/App/MeshProto.o
 OBJS += src/App/AppTask.o
 OBJS += src/App/AppWeather.o
 OBJS += src/App/Battery.o
@@ -159,4 +170,14 @@ clean:
 	rm -f $(TARGET).bin $(TARGET).hex $(TARGET) $(OBJS) $(DEPS)
 	@find . -type f -name '*.i' -delete
 	@find . -name '*.s' -not -path './src/Libraries/CMSIS/Device/support/*' -delete
-	rm -rf linkmap.map
+	rm -rf linkmap.map $(HOST_TESTDIR)
+
+# Host-side unit tests: built with the native compiler, no radio required.
+test:
+	@mkdir -p $(HOST_TESTDIR)
+	$(CC_HOST) $(HOST_CFLAGS) -o $(HOST_TESTDIR)/test_meshproto tests/host/test_meshproto.c src/App/MeshProto.c
+	./$(HOST_TESTDIR)/test_meshproto
+	$(CC_HOST) $(HOST_CFLAGS) -o $(HOST_TESTDIR)/test_dflogic tests/host/test_dflogic.c src/App/DfLogic.c
+	./$(HOST_TESTDIR)/test_dflogic
+
+.PHONY: all rebuild clean test .FORCE

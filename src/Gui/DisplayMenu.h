@@ -1,7 +1,7 @@
 #ifndef __DISPLAYMENU_H
     #define __DISPLAYMENU_H
 
-#define MENU_MAX_CNT              56
+#define MENU_MAX_CNT              61
 
 typedef struct
 {
@@ -67,6 +67,11 @@ enum{
     S_FMINT,   
     S_RESET,    
     S_WATCH,
+    S_MESH,
+    S_MESHTTL,
+    S_MESHVFO,
+    S_MESHCS,
+    S_MESHBEACON,
     S_INFO
 };
 extern String disBuf[17];

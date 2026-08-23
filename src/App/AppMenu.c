@@ -277,15 +277,15 @@ extern void Menu_GetSubItemPara(U8 menuIndex)
             g_menuInfo.selectedItem = g_radioInform.alarmMode;
             break;
         case S_SK1:
-            g_menuInfo.subMaxItem = 7;
+            g_menuInfo.subMaxItem = 9;
             g_menuInfo.selectedItem = g_radioInform.userSideKey[0];
             break;
         case S_SKL1:
-            g_menuInfo.subMaxItem = 7;
+            g_menuInfo.subMaxItem = 9;
             g_menuInfo.selectedItem = g_radioInform.userSideKey[1];
             break;
         case S_SK2:
-            g_menuInfo.subMaxItem = 7;
+            g_menuInfo.subMaxItem = 9;
             g_menuInfo.selectedItem = g_radioInform.userSideKey[2];
             break;
         case S_ABR:  
@@ -316,6 +316,40 @@ extern void Menu_GetSubItemPara(U8 menuIndex)
         case S_WATCH:
             g_menuInfo.subMaxItem = 1;
             g_menuInfo.selectedItem = 0;
+            break;
+        case S_MESH:
+            g_menuInfo.subMaxItem = 2;
+            g_menuInfo.selectedItem = g_radioInform.meshCfg & 0x01;
+            break;
+        case S_MESHTTL:
+            g_menuInfo.subMaxItem = 8;
+            g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 3) & 0x07;
+            break;
+        case S_MESHVFO:
+        {
+            U8 sel = (g_radioInform.meshCfg >> 1) & 0x03;
+            if (sel > 2) sel = 0;                            /* 3 is not a valid MESH VFO */
+            g_menuInfo.subMaxItem = 3;
+            g_menuInfo.selectedItem = sel;
+            break;
+        }
+        case S_MESHBEACON:
+            g_menuInfo.subMaxItem = 4;
+            g_menuInfo.selectedItem = (g_radioInform.meshCfg >> 6) & 0x03;
+            break;
+        case S_MESHCS:
+            g_menuInfo.inputMode = MENU_ONE_CHAR;
+            g_inputbuf.maxLen = 6;
+            g_inputbuf.isFirstInput = 0xaa;
+            if (MeshProto_CallsignValid(g_radioInform.meshCallsign))
+            {
+                U8 n;
+                for (n = 0; n < 6 && g_radioInform.meshCallsign[n] != ' '; n++)
+                {
+                    g_inputbuf.buf[n] = g_radioInform.meshCallsign[n];
+                }
+                g_inputbuf.len = n;
+            }
             break;
         case S_INFO:
         default:
@@ -736,11 +770,11 @@ extern void SaveRadioCtcss(U8 tx)
     {
         if(tx)
         {
-            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].rxDCSCTSNum = ctcss; 
+            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].txDCSCTSNum = ctcss; 
         }
         else
         {
-            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].txDCSCTSNum = ctcss;
+            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].rxDCSCTSNum = ctcss;
         }
         g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].vfoFlag.Byte &= 0xFE;
     }
@@ -776,11 +810,11 @@ extern void SaveRadioDcs(U8 tx)
     {
         if(tx)
         {
-            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].rxDCSCTSNum = dcs; 
+            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].txDCSCTSNum = dcs; 
         }
         else
         {
-            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].txDCSCTSNum = dcs;
+            g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].rxDCSCTSNum = dcs;
         }
         g_ChannelVfoInfo.vfoInfo[g_ChannelVfoInfo.switchAB].vfoFlag.Byte &= 0xFE;
     }
@@ -1354,6 +1388,34 @@ extern void Menu_SaveSelectItem(U8 menuIndex)
             Menu_ExitMode();
             EnterStopWatchMode();
             break;
+        case S_MESH:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x01) | (g_menuInfo.selectedItem & 0x01);
+            break;
+        case S_MESHTTL:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x38) | ((g_menuInfo.selectedItem & 0x07) << 3);
+            break;
+        case S_MESHVFO:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0x06) | ((g_menuInfo.selectedItem & 0x03) << 1);
+            break;
+        case S_MESHBEACON:
+            g_radioInform.meshCfg = (g_radioInform.meshCfg & ~0xC0) | ((g_menuInfo.selectedItem & 0x03) << 6);
+            break;
+        case S_MESHCS:
+        {
+            U8 n, c, k;
+            memset(g_radioInform.meshCallsign, ' ', 6);
+            k = 0;
+            for (n = 0; n < g_inputbuf.len && k < 6; n++)
+            {
+                c = g_inputbuf.buf[n];
+                if (c >= 'a' && c <= 'z') c -= 32;           /* force uppercase */
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+                {                                            /* drop rejected chars, keep the rest packed */
+                    g_radioInform.meshCallsign[k++] = c;
+                }
+            }
+            break;
+        }
         case S_INFO:
         default:
             break;
